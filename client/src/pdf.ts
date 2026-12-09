@@ -1,0 +1,282 @@
+// Gera o PDF da ordem de serviço no modelo do documento do Writer que a
+// oficina usa hoje: preto e branco, sem cores nem enfeites, nesta ordem —
+// cabeçalho da oficina, ORDEM DE SERVIÇO com número e data, dados do
+// cliente, Produtos (com Total Produtos), Mão de Obra, Total geral e
+// assinaturas. Os dados do cabeçalho vêm das configurações da oficina.
+
+import { jsPDF } from "jspdf";
+import type { ApiResponse } from "./api";
+import type { api } from "./api";
+
+type Order = ApiResponse<typeof api, "listOrders">["orders"][number];
+type OrderItem = ApiResponse<typeof api, "getOrder">["items"][number];
+type LaborItem = ApiResponse<typeof api, "getOrder">["laborItems"][number];
+type Client = ApiResponse<typeof api, "listClients">["clients"][number];
+type Vehicle = ApiResponse<typeof api, "listVehicles">["vehicles"][number];
+type Settings = ApiResponse<typeof api, "getSettings">["settings"];
+
+function brl(cents: number): string {
+  return (cents / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function fmtDate(s: string): string {
+  const [y = "", m = "", d = ""] = s.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function padNum(n: number): string {
+  return String(n).padStart(3, "0");
+}
+
+type PdfArgs = {
+  order: Order;
+  items: OrderItem[];
+  laborItems: LaborItem[];
+  client?: Client;
+  vehicle?: Vehicle;
+  settings: Settings;
+};
+
+export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
+  const { order, items, laborItems, client, vehicle, settings } = args;
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const pageW = 210;
+  const margin = 15;
+  const contentW = pageW - margin * 2;
+  const right = pageW - margin;
+  const valueColW = 38;
+  const descColW = contentW - valueColW;
+  let y = 18;
+
+  // Documento inteiro em preto e branco, como o modelo do Writer.
+  doc.setTextColor(0, 0, 0);
+  doc.setDrawColor(0, 0, 0);
+
+  const checkPage = (needed: number) => {
+    if (y + needed > 282) {
+      doc.addPage();
+      doc.setTextColor(0, 0, 0);
+      doc.setDrawColor(0, 0, 0);
+      y = 16;
+    }
+  };
+
+  // ---------- Cabeçalho ----------
+  doc.setFont("helvetica", "bolditalic");
+  doc.setFontSize(22);
+  doc.text(settings.shopName.toUpperCase(), pageW / 2, y, { align: "center" });
+  y += 7.5;
+  doc.setFontSize(11.5);
+  const ownerLine = [settings.ownerName, settings.phone]
+    .filter(Boolean)
+    .join(" – ");
+  if (ownerLine) doc.text(ownerLine, pageW / 2, y, { align: "center" });
+  y += 5.5;
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(11);
+  const addressParts = [settings.city, settings.address].filter(Boolean).join(", ");
+  const addressLine = settings.cep
+    ? `${addressParts} - CEP ${settings.cep}`
+    : addressParts;
+  if (addressLine) doc.text(addressLine, pageW / 2, y, { align: "center" });
+  y += 11;
+
+  // ---------- Título ----------
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.text(`ORDEM DE SERVIÇO Nº ${padNum(order.number)}`, pageW / 2, y, {
+    align: "center",
+  });
+  y += 6;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.text(`Data: ${fmtDate(order.serviceDate)}`, right, y, { align: "right" });
+  y += 3.5;
+
+  // ---------- Dados do cliente ----------
+  const vehicleText = vehicle
+    ? `${vehicle.description}${vehicle.year ? ` · Ano ${vehicle.year}` : ""}${vehicle.plate ? ` · Placa ${vehicle.plate}` : ""}`
+    : order.vehicleLabel;
+  const fieldRows: [string, string][] = [
+    ["Cliente", client?.name ?? order.clientName],
+    ["Endereço", client?.address ?? ""],
+    ["Telefone", client?.phone ?? ""],
+    ["Veiculo/Equipamento", vehicleText],
+  ];
+  const labelColW = 42;
+  doc.setFontSize(11);
+  doc.setLineWidth(0.25);
+  for (const [label, value] of fieldRows) {
+    const lines = doc.splitTextToSize(
+      value,
+      contentW - labelColW - 4,
+    ) as string[];
+    const h = Math.max(7.5, lines.length * 4.8 + 2.7);
+    checkPage(h);
+    doc.rect(margin, y, contentW, h);
+    doc.line(margin + labelColW, y, margin + labelColW, y + h);
+    doc.setFont("helvetica", "normal");
+    doc.text(label, margin + labelColW / 2, y + h / 2 + 1.9, {
+      align: "center",
+    });
+    lines.forEach((ln, i) => doc.text(ln, margin + labelColW + 2, y + 5.2 + i * 4.8));
+    y += h;
+  }
+
+  // Linha separadora (a linha longa do modelo)
+  y += 6;
+  checkPage(10);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y, right, y);
+  doc.setLineWidth(0.25);
+  y += 9;
+
+  // ---------- Tabelas de valores ----------
+  const drawValueRow = (
+    desc: string,
+    value: string,
+    opts: { bold?: boolean; centerLabel?: boolean } = {},
+  ) => {
+    doc.setFont("helvetica", opts.bold ? "bold" : "normal");
+    doc.setFontSize(11);
+    const lines = doc.splitTextToSize(desc, descColW - 4) as string[];
+    const h = Math.max(7.5, lines.length * 4.8 + 2.7);
+    checkPage(h);
+    doc.rect(margin, y, contentW, h);
+    doc.line(right - valueColW, y, right - valueColW, y + h);
+    if (opts.centerLabel) {
+      lines.forEach((ln, i) =>
+        doc.text(ln, margin + descColW / 2, y + 5.2 + i * 4.8, {
+          align: "center",
+        }),
+      );
+    } else {
+      lines.forEach((ln, i) => doc.text(ln, margin + 2, y + 5.2 + i * 4.8));
+    }
+    doc.text(value, right - 2, y + h / 2 + 1.9, { align: "right" });
+    y += h;
+  };
+
+  const sectionTitle = (title: string) => {
+    checkPage(14);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12.5);
+    doc.text(title, margin, y);
+    y += 3;
+  };
+
+  // ---------- Produtos ----------
+  sectionTitle("Produtos:");
+  if (items.length === 0) {
+    drawValueRow("", "");
+  } else {
+    for (const it of items) {
+      const desc =
+        it.qty > 1 ? `${it.description} (${it.qty}x)` : it.description;
+      drawValueRow(desc, brl(it.qty * it.unitPriceCents));
+    }
+  }
+  drawValueRow("Total Produtos", brl(order.itemsCents), {
+    bold: true,
+    centerLabel: true,
+  });
+  y += 7;
+
+  // ---------- Mão de obra ----------
+  sectionTitle("Mão de Obra:");
+  for (const it of laborItems) {
+    drawValueRow(it.description, brl(it.unitPriceCents));
+  }
+  y += 5;
+
+  // ---------- Total geral ----------
+  checkPage(10);
+  drawValueRow("Total", brl(order.totalCents), {
+    bold: true,
+    centerLabel: true,
+  });
+  y += 6;
+
+  // ---------- Observações ----------
+  if (order.notes) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(11);
+    const noteLines = doc.splitTextToSize(
+      `Observações: ${order.notes}`,
+      contentW,
+    ) as string[];
+    checkPage(noteLines.length * 5 + 2);
+    noteLines.forEach((ln) => {
+      doc.text(ln, margin, y);
+      y += 5;
+    });
+    y += 2;
+  }
+
+  // ---------- Assinaturas ----------
+  y += 16;
+  checkPage(18);
+  const colW = (contentW - 20) / 2;
+  doc.setLineWidth(0.3);
+  doc.line(margin, y, margin + colW, y);
+  doc.line(right - colW, y, right, y);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10.5);
+  doc.text(client?.name ?? "Cliente", margin + colW / 2, y + 6, {
+    align: "center",
+  });
+  doc.text(settings.shopName.toUpperCase(), right - colW / 2, y + 6, {
+    align: "center",
+  });
+
+  return doc;
+}
+
+export async function downloadOrderPdf(args: PdfArgs): Promise<void> {
+  const doc = await buildOrderPdf(args);
+  doc.save(`ordem-de-servico-${padNum(args.order.number)}.pdf`);
+}
+
+export type ShareResult = "shared" | "cancelled" | "unsupported";
+
+/**
+ * Compartilha o arquivo PDF da ordem JUNTO com a mensagem pronta (`text`)
+ * pela folha de compartilhamento do aparelho: a pessoa escolhe o WhatsApp
+ * e o contato e os dois vão de uma vez, sem baixar o arquivo antes.
+ * Tenta compartilhar MESMO quando `navigator.canShare` diz que arquivos não
+ * são suportados: em vários navegadores embutidos a checagem responde "não"
+ * mas o compartilhamento funciona. Só retorna "unsupported" quando não há
+ * `navigator.share` ou a tentativa de compartilhar falha de verdade — aí a
+ * tela cai pro plano B (baixar o PDF e abrir a conversa no WhatsApp com a
+ * mesma mensagem pronta).
+ */
+export async function shareOrderPdf(
+  args: PdfArgs,
+  text: string,
+): Promise<ShareResult> {
+  const doc = await buildOrderPdf(args);
+  const blob = doc.output("blob");
+  const file = new File([blob], `ordem-de-servico-${padNum(args.order.number)}.pdf`, {
+    type: "application/pdf",
+  });
+  const nav = navigator as Navigator & {
+    canShare?: (data: { files: File[] }) => boolean;
+  };
+  if (typeof nav.share !== "function") return "unsupported";
+  try {
+    await nav.share({
+      files: [file],
+      text,
+      title: `Ordem de serviço nº ${padNum(args.order.number)}`,
+    });
+    return "shared";
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") {
+      return "cancelled";
+    }
+    return "unsupported";
+  }
+}
