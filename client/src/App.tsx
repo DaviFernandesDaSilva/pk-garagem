@@ -63,7 +63,12 @@ getSessionToken,
 setSessionToken,
 type ApiResponse,
 } from "./api";
-import { downloadOrderPdf, shareOrderPdf, shareOrderPdfFile } from "./pdf";
+import {
+downloadOrderPdf,
+downloadReportPdf,
+shareOrderPdf,
+shareOrderPdfFile,
+} from "./pdf";
 
 setFailureNoticeText((_error, message) => {
   if (/failed to fetch|network|load failed/i.test(message)) {
@@ -106,6 +111,17 @@ function todayStr(): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/** Valor com atraso curto: a busca espera a pessoa parar de digitar
+ *  (~350ms) antes de ir ao servidor, pra não disparar a cada tecla. */
+function useDebouncedValue<T>(value: T, delay = 350): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
 }
 
 function padNum(n: number): string {
@@ -230,13 +246,13 @@ const inputCls =
   "w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-base text-[var(--text)] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
 
 const primaryBtn =
-  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--accent-strong)] bg-[var(--accent)] px-4 py-2 text-sm font-bold tracking-wide text-[var(--on-accent)] uppercase active:bg-[var(--accent-strong)] disabled:opacity-50";
+  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--accent-strong)] bg-[var(--accent)] px-4 py-2 text-sm font-bold tracking-wide text-[var(--on-accent)] uppercase hover:bg-[var(--accent-strong)] active:bg-[var(--accent-strong)] disabled:opacity-50";
 
 const ghostBtn =
-  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] active:bg-[var(--surface-2)] disabled:opacity-50";
+  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)] disabled:opacity-50";
 
 const dangerBtn =
-  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--red)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--red)] active:bg-[var(--surface-2)] disabled:opacity-50";
+  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--red)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--red)] hover:bg-[var(--surface-2)] hover:underline hover:underline-offset-4 active:bg-[var(--surface-2)] disabled:opacity-50";
 
 function Field({
   label,
@@ -326,7 +342,7 @@ function ScreenHeader({
           type="button"
           onClick={onBack}
           aria-label="Voltar"
-          className="flex h-10 w-10 shrink-0 items-center justify-center text-white active:bg-white/15"
+          className="flex h-10 w-10 shrink-0 items-center justify-center text-white hover:bg-white/15 active:bg-white/25"
         >
           <ArrowLeft size={22} />
         </button>
@@ -355,7 +371,7 @@ function OrderRow({
       onClick={() => onOpen(order.id)}
       aria-label={`Abrir ordem ${padNum(order.number)} de ${order.clientName}, ${STATUS_META[order.status].label}, total ${brl(order.totalCents)}`}
       className={
-        "block w-full px-3 py-2 text-left active:bg-[var(--surface-2)] " +
+        "block w-full px-3 py-2 text-left hover:bg-[var(--row-hover)] active:bg-[var(--surface-2)] " +
         (alt ? "bg-[var(--row-alt)]" : "bg-[var(--surface)]")
       }
     >
@@ -752,7 +768,7 @@ function HomeScreen({
         <button
           type="button"
           onClick={onNewOrder}
-          className="flex min-h-[3rem] w-full items-center justify-center gap-2 border border-[var(--accent-strong)] bg-[var(--accent)] px-4 py-2.5 text-base font-bold tracking-wide text-[var(--on-accent)] uppercase active:bg-[var(--accent-strong)]"
+          className="flex min-h-[3rem] w-full items-center justify-center gap-2 border border-[var(--accent-strong)] bg-[var(--accent)] px-4 py-2.5 text-base font-bold tracking-wide text-[var(--on-accent)] uppercase hover:bg-[var(--accent-strong)] active:bg-[var(--accent-strong)]"
         >
           <Plus size={22} strokeWidth={2.5} />
           Nova ordem de serviço
@@ -766,7 +782,7 @@ function HomeScreen({
             <button
               type="button"
               onClick={onGoOrders}
-              className="flex min-h-[2.25rem] items-center gap-1 px-2 text-sm font-bold text-white uppercase"
+              className="flex min-h-[2.25rem] items-center gap-1 px-2 text-sm font-bold text-white uppercase hover:bg-white/10 hover:underline hover:underline-offset-4 active:bg-white/20"
             >
               Ver todas
               <ChevronRight size={16} />
@@ -804,23 +820,33 @@ function OrdersScreen({
 }) {
   const { can } = useAccess();
   const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [phoneFilter, setPhoneFilter] = useState("");
   const [filter, setFilter] = useState<"todas" | Status>("todas");
+  // Texto e telefone vão ao servidor (é lá que estão as peças da ordem e o
+  // telefone do cliente); a busca espera a pessoa parar de digitar.
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const debouncedPhone = useDebouncedValue(phoneFilter.trim());
   const orders = useQuery({
-    queryKey: ["orders"],
-    queryFn: () => api.listOrders({ limit: 200 }),
+    queryKey: ["orders", debouncedSearch, dateFilter, debouncedPhone],
+    queryFn: () =>
+      api.listOrders({
+        limit: 200,
+        ...(debouncedSearch ? { text: debouncedSearch } : {}),
+        ...(dateFilter ? { date: dateFilter } : {}),
+        ...(debouncedPhone ? { phone: debouncedPhone } : {}),
+      }),
   });
 
-  const q = search.trim().toLowerCase();
-  const filtered = (orders.data?.orders ?? []).filter((o) => {
-    if (filter !== "todas" && o.status !== filter) return false;
-    if (!q) return true;
-    return (
-      o.clientName.toLowerCase().includes(q) ||
-      o.vehicleLabel.toLowerCase().includes(q) ||
-      String(o.number).includes(q) ||
-      String(o.id).includes(q)
-    );
-  });
+  const filtered = (orders.data?.orders ?? []).filter(
+    (o) => filter === "todas" || o.status === filter,
+  );
+  const hasSearchFilters = Boolean(search || dateFilter || phoneFilter);
+  const clearSearchFilters = () => {
+    setSearch("");
+    setDateFilter("");
+    setPhoneFilter("");
+  };
 
   const chips: { key: "todas" | Status; label: string }[] = [
     { key: "todas", label: "Todas" },
@@ -839,9 +865,10 @@ function OrdersScreen({
             className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--dim)]"
           />
           <input
-            aria-label="Buscar ordem por cliente, carro ou número"
+            {...FIELDS.listOrders.text}
+            aria-label="Buscar ordem por cliente, carro, peça, serviço ou número"
             className={inputCls + " pl-10"}
-            placeholder="Buscar cliente, carro ou nº…"
+            placeholder="Buscar cliente, carro, peça ou nº…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -850,6 +877,46 @@ function OrdersScreen({
           <button type="button" onClick={onNewOrder} className={primaryBtn}>
             <Plus size={20} strokeWidth={2.5} />
             Nova ordem
+          </button>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-40 flex-1 sm:max-w-52">
+          <Field label="Data da ordem">
+            <input
+              {...FIELDS.listOrders.date}
+              type="date"
+              aria-label="Buscar ordem pela data"
+              className={inputCls + " num"}
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="min-w-44 flex-1 sm:max-w-60">
+          <Field label="Telefone do cliente">
+            <input
+              {...FIELDS.listOrders.phone}
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              aria-label="Buscar ordem pelo telefone do cliente"
+              className={inputCls + " num"}
+              placeholder="Ex.: 88 99245-5910"
+              value={phoneFilter}
+              onChange={(e) => setPhoneFilter(maskPhone(e.target.value))}
+            />
+          </Field>
+        </div>
+        {hasSearchFilters ? (
+          <button
+            type="button"
+            onClick={clearSearchFilters}
+            className={ghostBtn}
+          >
+            <X size={18} />
+            Limpar busca
           </button>
         ) : null}
       </div>
@@ -871,8 +938,8 @@ function OrdersScreen({
               (i >= 2 ? "max-[559px]:border-t-2 max-[559px]:border-[var(--border-strong)] " : "") +
               (i === 2 ? "max-[559px]:border-l-0 " : "") +
               (filter === c.key
-                ? "bg-[var(--panel)] text-white"
-                : "bg-[var(--surface)] text-[var(--text)]")
+                ? "bg-[var(--panel)] text-white hover:bg-[var(--panel-2)]"
+                : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-2)]")
             }
           >
             {c.label}
@@ -896,16 +963,22 @@ function OrdersScreen({
         <EmptyState
           icon={<ClipboardList size={22} />}
           title={
-            orders.data && orders.data.orders.length === 0
+            !hasSearchFilters &&
+            filter === "todas" &&
+            orders.data &&
+            orders.data.orders.length === 0
               ? "Nenhuma ordem ainda"
               : "Nada encontrado"
           }
           hint={
-            orders.data && orders.data.orders.length === 0
+            !hasSearchFilters &&
+            filter === "todas" &&
+            orders.data &&
+            orders.data.orders.length === 0
               ? can("createOrder")
                 ? "Toque em “Nova ordem” para criar a primeira ordem de serviço."
                 : "As ordens criadas na oficina vão aparecer aqui."
-              : "Tente outra busca ou outro filtro."
+              : "Tente outra busca, outra data ou outro telefone."
           }
         />
       )}
@@ -1347,8 +1420,8 @@ function OrderFormScreen({
                           "flex min-h-[2.5rem] items-center justify-center gap-1.5 px-2 py-2 text-sm font-bold uppercase " +
                           (i > 0 ? "border-l-2 border-[var(--border-strong)] " : "") +
                           (status === s
-                            ? "bg-[var(--panel)] text-white"
-                            : "bg-[var(--surface)] text-[var(--text)]")
+                            ? "bg-[var(--panel)] text-white hover:bg-[var(--panel-2)]"
+                            : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-2)]")
                         }
                       >
                         <MIcon size={15} strokeWidth={2.5} />
@@ -2167,13 +2240,21 @@ function ClientsScreen({
     queryFn: () => api.listClients({}),
   });
   const q = search.trim().toLowerCase();
-  const filtered = (clients.data?.clients ?? []).filter(
-    (c) =>
-      !q ||
-      c.name.toLowerCase().includes(q) ||
-      c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")) ||
-      c.address.toLowerCase().includes(q),
-  );
+  const qDigits = q.replace(/\D/g, "");
+  const filtered = (clients.data?.clients ?? []).filter((c) => {
+    if (!q) return true;
+    if (c.name.toLowerCase().includes(q)) return true;
+    if (c.address.toLowerCase().includes(q)) return true;
+    // Telefone: compara só os dígitos (a máscara não atrapalha) e só
+    // quando a busca tem dígitos — sem isso, um texto sem número casava
+    // com o telefone de todo mundo.
+    if (
+      qDigits.length >= 2 &&
+      c.phone.replace(/\D/g, "").includes(qDigits)
+    )
+      return true;
+    return false;
+  });
 
   return (
     <div className="space-y-4">
@@ -2187,7 +2268,7 @@ function ClientsScreen({
           <input
             aria-label="Buscar cliente por nome, telefone ou endereço"
             className={inputCls + " pl-10"}
-            placeholder="Buscar cliente…"
+            placeholder="Buscar nome ou telefone…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -3094,6 +3175,8 @@ function ChartTip({
   );
 }
 
+type ReportPeriod = "semana" | "mes" | "personalizado";
+
 function ReportsScreen({
   onOpenOrder,
   onOpenClient,
@@ -3101,21 +3184,51 @@ function ReportsScreen({
   onOpenOrder: (id: number) => void;
   onOpenClient: (id: number) => void;
 }) {
-  const [period, setPeriod] = useState<"semana" | "mes">("semana");
+  const [period, setPeriod] = useState<ReportPeriod>("semana");
   const today = todayStr();
+  // Período personalizado: começa no mês atual (dia 1 até hoje) e a pessoa
+  // ajusta as duas datas; o relatório inteiro passa a valer pra esse
+  // intervalo.
+  const [customStart, setCustomStart] = useState(() => `${today.slice(0, 8)}01`);
+  const [customEnd, setCustomEnd] = useState(today);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const customInvalid =
+    period === "personalizado" &&
+    (!customStart || !customEnd || customStart > customEnd);
   const report = useQuery({
-    queryKey: ["report", period, today],
-    queryFn: () => api.getReport({ period, today }),
+    queryKey: [
+      "report",
+      period,
+      today,
+      period === "personalizado" ? customStart : "",
+      period === "personalizado" ? customEnd : "",
+    ],
+    queryFn: () =>
+      period === "personalizado"
+        ? api.getReport({
+            period,
+            today,
+            start: customStart,
+            end: customEnd,
+          })
+        : api.getReport({ period, today }),
+    enabled: !customInvalid,
+  });
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api.getSettings({}),
   });
   const data = report.data;
 
   const chartData = (data?.daily ?? []).map((d) => ({
     label:
-      period === "semana"
+      period === "semana" || (data?.daily.length ?? 0) <= 14
         ? `${weekdayShort(d.date)} ${fmtDateShort(d.date)}`
         : fmtDateShort(d.date),
     total: d.totalCents / 100,
   }));
+  const daysWithValue = (data?.daily ?? []).filter((d) => d.totalCents > 0);
 
   const laborDiff = data ? data.laborCents - data.prevLaborCents : 0;
   const laborPct =
@@ -3123,17 +3236,26 @@ function ReportsScreen({
       ? Math.round((data.laborCents / data.totalCents) * 100)
       : 0;
 
+  const prevLabel =
+    period === "semana"
+      ? "semana passada"
+      : period === "mes"
+        ? "mês passado"
+        : "período anterior";
+
   const totals: { label: string; value: string; sub?: string }[] = data
     ? [
         {
           label:
             period === "semana"
               ? "Mão de obra da semana"
-              : "Mão de obra do mês",
+              : period === "mes"
+                ? "Mão de obra do mês"
+                : "Mão de obra no período",
           value: brl(data.laborCents),
           sub:
             data.prevLaborCents > 0 || laborDiff !== 0
-              ? `${laborDiff >= 0 ? "+" : "−"}${brl(Math.abs(laborDiff))} vs. ${period === "semana" ? "semana passada" : "mês passado"}`
+              ? `${laborDiff >= 0 ? "+" : "−"}${brl(Math.abs(laborDiff))} vs. ${prevLabel}`
               : undefined,
         },
         { label: "Peças no período", value: brl(data.itemsCents) },
@@ -3146,11 +3268,25 @@ function ReportsScreen({
       ]
     : [];
 
+  async function handleExportPdf() {
+    const settings = settingsQuery.data?.settings;
+    if (!data || !settings || pdfBusy) return;
+    setPdfError("");
+    setPdfBusy(true);
+    try {
+      await downloadReportPdf({ report: data, settings });
+    } catch {
+      setPdfError("Não foi possível gerar o PDF agora. Tente de novo.");
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <SectionBar title="Relatórios" />
       <div
-        className="grid grid-cols-2 border-2 border-[var(--border-strong)]"
+        className="grid grid-cols-3 border-2 border-[var(--border-strong)]"
         role="group"
         aria-label="Período do relatório"
       >
@@ -3158,6 +3294,7 @@ function ReportsScreen({
           [
             { key: "semana", label: "Esta semana" },
             { key: "mes", label: "Este mês" },
+            { key: "personalizado", label: "Personalizado" },
           ] as const
         ).map((p, i) => (
           <button
@@ -3166,11 +3303,11 @@ function ReportsScreen({
             onClick={() => setPeriod(p.key)}
             aria-pressed={period === p.key}
             className={
-              "min-h-[2.5rem] px-3 py-2 text-sm font-bold uppercase " +
+              "min-h-[2.5rem] px-2 py-2 text-sm font-bold uppercase " +
               (i > 0 ? "border-l-2 border-[var(--border-strong)] " : "") +
               (period === p.key
-                ? "bg-[var(--panel)] text-white"
-                : "bg-[var(--surface)] text-[var(--text)]")
+                ? "bg-[var(--panel)] text-white hover:bg-[var(--panel-2)]"
+                : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-2)]")
             }
           >
             {p.label}
@@ -3178,7 +3315,62 @@ function ReportsScreen({
         ))}
       </div>
 
-      {report.isPending ? (
+      {period === "personalizado" ? (
+        <div>
+          <div className="flex flex-wrap gap-3">
+            <div className="min-w-40 flex-1 sm:max-w-56">
+              <Field label="Data inicial">
+                <input
+                  {...FIELDS.getReport.start}
+                  type="date"
+                  aria-label="Data inicial do período"
+                  className={inputCls + " num"}
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="min-w-40 flex-1 sm:max-w-56">
+              <Field label="Data final">
+                <input
+                  {...FIELDS.getReport.end}
+                  type="date"
+                  aria-label="Data final do período"
+                  className={inputCls + " num"}
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+          {customStart && customEnd && customStart > customEnd ? (
+            <div className="mt-3">
+              <ErrorNote>
+                A data inicial precisa ser antes (ou igual) da data final.
+              </ErrorNote>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void handleExportPdf()}
+          disabled={!data || customInvalid || pdfBusy}
+          className={ghostBtn}
+        >
+          <Download size={18} />
+          {pdfBusy ? "Gerando PDF…" : "Exportar relatório em PDF"}
+        </button>
+        <p className="text-sm text-[var(--dim)]">
+          PDF preto e branco do período escolhido, pronto pra salvar ou
+          imprimir.
+        </p>
+      </div>
+      {pdfError ? <ErrorNote>{pdfError}</ErrorNote> : null}
+
+      {customInvalid ? null : report.isPending ? (
         <Loading />
       ) : report.error || !data ? (
         <LoadError message={String(report.error ?? "")} />
@@ -3272,28 +3464,47 @@ function ReportsScreen({
             <SectionBar title="Por dia" />
             <div className={panelCls + " border-t-0 p-3"}>
               {data.totalCents > 0 ? (
-                <div className="h-44 w-full" aria-hidden="true">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={chartData}
-                      margin={{ top: 6, right: 4, bottom: 0, left: 4 }}
-                    >
-                      <XAxis
-                        dataKey="label"
-                        tick={{ fontSize: 12, fill: "#3f3f46" }}
-                        tickLine={false}
-                        axisLine={false}
-                        interval={period === "mes" ? 2 : 0}
-                      />
-                      <YAxis hide domain={[0, "dataMax"]} />
-                      <Tooltip
-                        content={<ChartTip />}
-                        cursor={{ fill: "var(--surface-2)" }}
-                      />
-                      <Bar dataKey="total" fill="#b91c1c" radius={[0, 0, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <>
+                  <div className="h-44 w-full" aria-hidden="true">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={chartData}
+                        margin={{ top: 6, right: 4, bottom: 0, left: 4 }}
+                      >
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 12, fill: "#3f3f46" }}
+                          tickLine={false}
+                          axisLine={false}
+                          interval={chartData.length > 14 ? 2 : 0}
+                        />
+                        <YAxis hide domain={[0, "dataMax"]} />
+                        <Tooltip
+                          content={<ChartTip />}
+                          cursor={{ fill: "var(--surface-2)" }}
+                        />
+                        <Bar dataKey="total" fill="#b91c1c" radius={[0, 0, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  {/* Os mesmos valores do gráfico, escritos: dá pra ler sem
+                      passar o mouse e sem depender do tooltip. */}
+                  <ul className="mt-3 grid grid-cols-1 gap-x-6 border-t border-[var(--border)] pt-2 min-[560px]:grid-cols-2">
+                    {daysWithValue.map((d) => (
+                      <li
+                        key={d.date}
+                        className="num flex items-baseline justify-between gap-3 py-1 text-base"
+                      >
+                        <span className="font-semibold text-[var(--dim)]">
+                          {weekdayShort(d.date)} · {fmtDate(d.date)}
+                        </span>
+                        <span className="font-condensed text-lg font-bold text-[var(--text)]">
+                          {brl(d.totalCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : (
                 <p className="py-4 text-center text-base font-semibold text-[var(--dim)]">
                   Sem valores neste período ainda.
@@ -3367,7 +3578,9 @@ function ReportsScreen({
                   hint={
                     period === "semana"
                       ? "As ordens desta semana vão aparecer aqui com os totais."
-                      : "As ordens deste mês vão aparecer aqui com os totais."
+                      : period === "mes"
+                        ? "As ordens deste mês vão aparecer aqui com os totais."
+                        : "As ordens do período escolhido vão aparecer aqui com os totais."
                   }
                 />
               )}
@@ -4016,7 +4229,7 @@ function UsersScreen({
                           ? `Recolher permissões de ${u.name}`
                           : `Expandir permissões de ${u.name}`
                       }
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:underline hover:underline-offset-4"
                     >
                       <ChevronDown
                         size={20}
@@ -5275,7 +5488,7 @@ function GarageApp({
                   type="button"
                   onClick={() => push({ kind: "users" })}
                   aria-label="Gerenciar usuários e permissões"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center text-white active:bg-white/15"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center text-white hover:bg-white/15 active:bg-white/25"
                 >
                   <KeyRound size={24} />
                 </button>
@@ -5285,7 +5498,7 @@ function GarageApp({
                   type="button"
                   onClick={() => push({ kind: "backups" })}
                   aria-label="Backups"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center text-white active:bg-white/15"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center text-white hover:bg-white/15 active:bg-white/25"
                 >
                   <HardDrive size={24} />
                 </button>
@@ -5295,7 +5508,7 @@ function GarageApp({
                   type="button"
                   onClick={() => push({ kind: "settings" })}
                   aria-label="Configurações da oficina"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center text-white active:bg-white/15"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center text-white hover:bg-white/15 active:bg-white/25"
                 >
                   <SettingsIcon size={24} />
                 </button>
@@ -5304,7 +5517,7 @@ function GarageApp({
                 type="button"
                 onClick={onLogout}
                 aria-label="Sair do sistema"
-                className="flex h-10 w-10 shrink-0 items-center justify-center text-white active:bg-white/15"
+                className="flex h-10 w-10 shrink-0 items-center justify-center text-white hover:bg-white/15 active:bg-white/25"
               >
                 <LogOut size={24} />
               </button>
@@ -5325,8 +5538,8 @@ function GarageApp({
                     className={
                       "flex min-h-[2.75rem] flex-1 items-center justify-center gap-2 border-b-[3px] px-3 text-base " +
                       (tab === t.key
-                        ? "border-[var(--accent)] bg-white/10 font-bold text-white"
-                        : "border-transparent font-semibold text-[var(--on-panel-dim)]")
+                        ? "border-[var(--accent)] bg-white/10 font-bold text-white hover:bg-white/20"
+                        : "border-transparent font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white hover:underline hover:underline-offset-8")
                     }
                   >
                     {t.icon}
@@ -5388,8 +5601,8 @@ function GarageApp({
                   className={
                     "flex min-h-[3.5rem] flex-col items-center justify-center gap-0.5 border-t-[3px] py-1.5 " +
                     (tab === t.key
-                      ? "border-[var(--accent)] bg-white/10 font-bold text-white"
-                      : "border-transparent font-semibold text-[var(--on-panel-dim)]")
+                      ? "border-[var(--accent)] bg-white/10 font-bold text-white active:bg-white/20"
+                      : "border-transparent font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white active:bg-white/20")
                   }
                 >
                   {t.icon}

@@ -14,6 +14,7 @@ type LaborItem = ApiResponse<typeof api, "getOrder">["laborItems"][number];
 type Client = ApiResponse<typeof api, "listClients">["clients"][number];
 type Vehicle = ApiResponse<typeof api, "listVehicles">["vehicles"][number];
 type Settings = ApiResponse<typeof api, "getSettings">["settings"];
+type Report = ApiResponse<typeof api, "getReport">;
 
 function brl(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
@@ -263,6 +264,161 @@ export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
 export async function downloadOrderPdf(args: PdfArgs): Promise<void> {
   const doc = await buildOrderPdf(args);
   doc.save(orderPdfFileName(args));
+}
+
+// ---------- Relatório do período ----------
+// Mesmo modelo do documento da ordem: preto e branco, sem cores —
+// cabeçalho da oficina, título, período, totais (mão de obra, peças e
+// total movimentado), movimento por dia, totais por cliente e a lista
+// das ordens do período. O arquivo gerado serve pra salvar e imprimir.
+
+export function reportPdfFileName(report: Report): string {
+  return `Relatorio-${report.start}-a-${report.end}.pdf`;
+}
+
+export async function buildReportPdf(args: {
+  report: Report;
+  settings: Settings;
+}): Promise<jsPDF> {
+  const { report, settings } = args;
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const pageW = 210;
+  const margin = 15;
+  const contentW = pageW - margin * 2;
+  const right = pageW - margin;
+  const valueColW = 38;
+  const descColW = contentW - valueColW;
+  let y = 18;
+
+  doc.setTextColor(0, 0, 0);
+  doc.setDrawColor(0, 0, 0);
+
+  const checkPage = (needed: number) => {
+    if (y + needed > 282) {
+      doc.addPage();
+      doc.setTextColor(0, 0, 0);
+      doc.setDrawColor(0, 0, 0);
+      y = 16;
+    }
+  };
+
+  // ---------- Cabeçalho (igual ao da ordem) ----------
+  doc.setFont("helvetica", "bolditalic");
+  doc.setFontSize(22);
+  doc.text(settings.shopName.toUpperCase(), pageW / 2, y, { align: "center" });
+  y += 7.5;
+  doc.setFontSize(11.5);
+  const ownerLine = [settings.ownerName, settings.phone]
+    .filter(Boolean)
+    .join(" – ");
+  if (ownerLine) doc.text(ownerLine, pageW / 2, y, { align: "center" });
+  y += 5.5;
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(11);
+  const addressParts = [settings.city, settings.address].filter(Boolean).join(", ");
+  const addressLine = settings.cep
+    ? `${addressParts} - CEP ${settings.cep}`
+    : addressParts;
+  if (addressLine) doc.text(addressLine, pageW / 2, y, { align: "center" });
+  y += 11;
+
+  // ---------- Título e período ----------
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.text("RELATÓRIO DO PERÍODO", pageW / 2, y, { align: "center" });
+  y += 6;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.text(
+    `De ${fmtDate(report.start)} a ${fmtDate(report.end)}`,
+    pageW / 2,
+    y,
+    { align: "center" },
+  );
+  y += 3.5;
+
+  doc.setLineWidth(0.5);
+  doc.line(margin, y, right, y);
+  doc.setLineWidth(0.25);
+  y += 9;
+
+  const drawValueRow = (
+    desc: string,
+    value: string,
+    opts: { bold?: boolean } = {},
+  ) => {
+    doc.setFont("helvetica", opts.bold ? "bold" : "normal");
+    doc.setFontSize(11);
+    const lines = doc.splitTextToSize(desc, descColW - 4) as string[];
+    const h = Math.max(7.5, lines.length * 4.8 + 2.7);
+    checkPage(h);
+    doc.rect(margin, y, contentW, h);
+    doc.line(right - valueColW, y, right - valueColW, y + h);
+    lines.forEach((ln, i) => doc.text(ln, margin + 2, y + 5.2 + i * 4.8));
+    doc.text(value, right - 2, y + h / 2 + 1.9, { align: "right" });
+    y += h;
+  };
+
+  const sectionTitle = (title: string) => {
+    checkPage(14);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12.5);
+    doc.text(title, margin, y);
+    y += 3;
+  };
+
+  // ---------- Totais ----------
+  sectionTitle("Totais:");
+  drawValueRow("Mão de obra (ganho da oficina)", brl(report.laborCents));
+  drawValueRow("Peças (repassadas ao cliente)", brl(report.itemsCents));
+  drawValueRow("Total movimentado", brl(report.totalCents), { bold: true });
+  drawValueRow(
+    "Ordens no período",
+    `${report.orderCount} (${report.doneCount} concluídas · ${report.openCount} abertas)`,
+  );
+  y += 7;
+
+  // ---------- Por dia ----------
+  const daysWithValue = report.daily.filter((d) => d.totalCents > 0);
+  if (daysWithValue.length > 0) {
+    sectionTitle("Por dia:");
+    for (const d of daysWithValue) {
+      drawValueRow(fmtDate(d.date), brl(d.totalCents));
+    }
+    y += 7;
+  }
+
+  // ---------- Por cliente ----------
+  if (report.byClient.length > 0) {
+    sectionTitle("Por cliente:");
+    for (const c of report.byClient) {
+      const suffix = c.orderCount === 1 ? "1 serviço" : `${c.orderCount} serviços`;
+      drawValueRow(`${c.clientName} (${suffix})`, brl(c.totalCents));
+    }
+    y += 7;
+  }
+
+  // ---------- Ordens do período ----------
+  if (report.orders.length > 0) {
+    sectionTitle("Ordens do período:");
+    for (const o of report.orders) {
+      const car = o.vehicleLabel ? ` · ${o.vehicleLabel}` : "";
+      drawValueRow(
+        `Nº ${padNum(o.number)} · ${fmtDate(o.serviceDate)} · ${o.clientName}${car}`,
+        brl(o.totalCents),
+      );
+    }
+  }
+
+  return doc;
+}
+
+export async function downloadReportPdf(args: {
+  report: Report;
+  settings: Settings;
+}): Promise<void> {
+  const doc = await buildReportPdf(args);
+  doc.save(reportPdfFileName(args.report));
 }
 
 export type ShareResult = "shared" | "cancelled" | "unsupported";
