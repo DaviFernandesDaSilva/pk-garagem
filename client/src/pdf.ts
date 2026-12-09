@@ -280,3 +280,30 @@ export async function shareOrderPdf(
     return "unsupported";
   }
 }
+
+/**
+ * Compartilha SÓ o arquivo PDF da ordem (sem texto) pela folha de
+ * compartilhamento padrão do aparelho: a pessoa escolhe qualquer aplicativo
+ * (WhatsApp, e-mail, Drive, etc.). Retorna "unsupported" quando o aparelho
+ * não tem compartilhamento de arquivos — aí a tela baixa o PDF e avisa.
+ */
+export async function shareOrderPdfFile(args: PdfArgs): Promise<ShareResult> {
+  const doc = await buildOrderPdf(args);
+  const blob = doc.output("blob");
+  const file = new File([blob], `ordem-de-servico-${padNum(args.order.number)}.pdf`, {
+    type: "application/pdf",
+  });
+  if (typeof navigator.share !== "function") return "unsupported";
+  try {
+    await navigator.share({
+      files: [file],
+      title: `Ordem de serviço nº ${padNum(args.order.number)}`,
+    });
+    return "shared";
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") {
+      return "cancelled";
+    }
+    return "unsupported";
+  }
+}
