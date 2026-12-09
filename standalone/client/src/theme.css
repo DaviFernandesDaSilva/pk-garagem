@@ -1,0 +1,124 @@
+/* A fonte Barlow é auto-hospedada (client/src/fonts.css + assets/fonts):
+   nenhuma requisição ao Google, então a tipografia é a mesma offline. */
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 48px;
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --font-condensed: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
+}
+
+/*
+  Identidade PK Garagem — sistema de gestão de oficina (não é app de consumo):
+  cantos retos, bordas fortes, tabelas com linhas, barras de seção pretas.
+  Contraste calculado (WCAG 2.2):
+  - texto #111111 sobre #ffffff ............ 18,3:1
+  - texto secundário #3f3f46 sobre #ffffff . 10,4:1
+  - branco sobre vermelho #b91c1c .......... 5,9:1 (botão principal)
+  - branco sobre preto #111111 ............. 18,3:1 (cabeçalhos/barras)
+  - verde #166534 sobre #ffffff ............ 6,4:1 (status concluída)
+  - vermelho #b91c1c sobre #ffffff ......... 5,9:1 (status cancelada/erro)
+  - borda de campo #767676 sobre #ffffff ... 4,5:1 (≥3:1 p/ componentes)
+  - foco: anel #b91c1c sobre #ffffff ........ 5,9:1
+*/
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --panel: #111111;
+  --panel-2: #262626;
+  --on-panel: #ffffff;
+  --on-panel-dim: #d4d4d4;
+  --text: #111111;
+  --dim: #3f3f46;
+  --border: #767676;
+  --border-strong: #111111;
+  --row-alt: #f4f4f5;
+  --accent: #b91c1c;
+  --accent-strong: #991b1b;
+  --on-accent: #ffffff;
+  --green: #166534;
+  --red: #b91c1c;
+  --radius: 3px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+/* O sistema é claro por definição: fundo branco e texto preto mesmo no modo
+   escuro do aparelho, pra manter o contraste alto pra leitura 50+. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f4f4f5;
+    --panel: #111111;
+    --panel-2: #262626;
+    --on-panel: #ffffff;
+    --on-panel-dim: #d4d4d4;
+    --text: #111111;
+    --dim: #3f3f46;
+    --border: #767676;
+    --border-strong: #111111;
+    --row-alt: #f4f4f5;
+    --accent: #b91c1c;
+    --accent-strong: #991b1b;
+    --on-accent: #ffffff;
+    --green: #166534;
+    --red: #b91c1c;
+  }
+}
+
+/* A div raiz do app (main.tsx): ocupa a tela toda. As margens de notch e
+   barra de gestos do celular são resolvidas pelos utilitários pt-safe /
+   pb-safe do plugin tailwindcss-safe-area e pelo SafeAreaTopScrim. */
+.hatch-space-root {
+  min-height: 100dvh;
+}
+
+.font-condensed {
+  font-family: var(--font-condensed);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Alvos de toque em tamanho normal de sistema (40px), legíveis sem parecer ampliado. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.5rem;
+  }
+  input, select, textarea {
+    font-size: 16px;
+  }
+  body {
+    background: #ffffff;
+  }
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+}

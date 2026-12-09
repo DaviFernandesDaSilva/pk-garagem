@@ -1,0 +1,10 @@
+# Gerado / local — não vai pro Git
+node_modules/
+.bun-cache/
+.env
+data/
+client/dist/
+server/dist/
+dist/
+*.tsbuildinfo
+.DS_Store
