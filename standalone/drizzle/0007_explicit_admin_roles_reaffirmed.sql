@@ -1,0 +1,1 @@
+UPDATE `users` SET `role` = 'admin' WHERE lower(trim(`name`)) IN ('kerginaldo', 'davi', 'kerginaldo fernandes', 'davi fernandes', 'davi fernandes da silva') OR lower(trim(`name`)) LIKE 'kerginaldo %' OR lower(trim(`name`)) LIKE 'davi %';
