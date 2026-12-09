@@ -36,6 +36,7 @@ Pencil,
 Plus,
 Search,
 Settings as SettingsIcon,
+Share2,
 ShieldCheck,
 Trash2,
 TrendingDown,
@@ -56,7 +57,7 @@ XAxis,
 YAxis,
 } from "recharts";
 import { api, getSessionToken, setSessionToken, type ApiResponse } from "./api";
-import { downloadOrderPdf, shareOrderPdf } from "./pdf";
+import { downloadOrderPdf, shareOrderPdf, shareOrderPdfFile } from "./pdf";
 
 setFailureNoticeText((_error, message) => {
   if (/failed to fetch|network|load failed/i.test(message)) {
@@ -1770,6 +1771,31 @@ function OrderViewScreen({
     }
   }
 
+  // Compartilhamento padrão do aparelho (botão "Compartilhar"): abre a
+  // folha de compartilhamento só com o arquivo PDF anexado, pra pessoa
+  // escolher qualquer aplicativo (WhatsApp, e-mail, Drive...). Se o
+  // aparelho não suportar, baixa o PDF e avisa que é só anexar ele.
+  async function handleShare() {
+    const args = pdfArgs();
+    if (!args) return;
+    setError("");
+    setNotice("");
+    setPdfBusy(true);
+    try {
+      const result = await shareOrderPdfFile(args);
+      if (result === "unsupported") {
+        await downloadOrderPdf(args);
+        setNotice(
+          "Este aparelho não abre a tela de compartilhar. O PDF foi baixado — é só anexar ele no aplicativo que você quiser.",
+        );
+      }
+    } catch {
+      setError("Não foi possível gerar o PDF agora. Tente de novo.");
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   return (
     <div>
       <ScreenHeader
@@ -1796,6 +1822,8 @@ function OrderViewScreen({
             {/* Barra de ações: o envio pro WhatsApp é um botão só — ele
                 tenta mandar o PDF e a mensagem juntos e, se o aparelho não
                 deixar, baixa o PDF e abre a conversa com a mensagem pronta.
+                Ao lado, "Compartilhar" abre a folha padrão do aparelho só
+                com o PDF anexado, pra escolher qualquer aplicativo.
                 "Baixar PDF" fica como ação separada, só de baixar. */}
             <div className="mb-4 flex flex-wrap gap-2">
               <button
@@ -1806,6 +1834,14 @@ function OrderViewScreen({
               >
                 <MessageCircle size={20} />
                 {pdfBusy ? "Gerando…" : "Enviar no WhatsApp"}
+              </button>
+              <button
+                type="button"
+                disabled={pdfBusy || !settings}
+                onClick={() => void handleShare()}
+                className={ghostBtn}
+              >
+                <Share2 size={20} /> Compartilhar
               </button>
               <button
                 type="button"
