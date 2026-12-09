@@ -40,6 +40,31 @@ type PdfArgs = {
   settings: Settings;
 };
 
+// Limpa um texto pra virar parte de nome de arquivo: espaços viram hífen e
+// saem os caracteres que não podem ir em nome de arquivo (/ \ : * ? " < > |).
+function fileNamePart(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\\/:*?"<>|]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "");
+}
+
+// Nome do arquivo PDF da ordem: Ordem-001-Jhonatan-Saveiro.pdf (número,
+// nome do cliente e carro). Sem carro cadastrado, fica Ordem-001-Nome.pdf.
+export function orderPdfFileName(args: PdfArgs): string {
+  const clientName = fileNamePart(args.client?.name ?? args.order.clientName);
+  const carName = fileNamePart(
+    args.vehicle?.description ?? (args.order.vehicleLabel.split("·")[0] ?? ""),
+  );
+  const parts = [
+    `Ordem-${padNum(args.order.number)}`,
+    clientName,
+    carName,
+  ].filter(Boolean);
+  return `${parts.join("-")}.pdf`;
+}
+
 export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
   const { order, items, laborItems, client, vehicle, settings } = args;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
@@ -237,7 +262,7 @@ export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
 
 export async function downloadOrderPdf(args: PdfArgs): Promise<void> {
   const doc = await buildOrderPdf(args);
-  doc.save(`ordem-de-servico-${padNum(args.order.number)}.pdf`);
+  doc.save(orderPdfFileName(args));
 }
 
 export type ShareResult = "shared" | "cancelled" | "unsupported";
@@ -259,7 +284,7 @@ export async function shareOrderPdf(
 ): Promise<ShareResult> {
   const doc = await buildOrderPdf(args);
   const blob = doc.output("blob");
-  const file = new File([blob], `ordem-de-servico-${padNum(args.order.number)}.pdf`, {
+  const file = new File([blob], orderPdfFileName(args), {
     type: "application/pdf",
   });
   const nav = navigator as Navigator & {
@@ -290,7 +315,7 @@ export async function shareOrderPdf(
 export async function shareOrderPdfFile(args: PdfArgs): Promise<ShareResult> {
   const doc = await buildOrderPdf(args);
   const blob = doc.output("blob");
-  const file = new File([blob], `ordem-de-servico-${padNum(args.order.number)}.pdf`, {
+  const file = new File([blob], orderPdfFileName(args), {
     type: "application/pdf",
   });
   if (typeof navigator.share !== "function") return "unsupported";
