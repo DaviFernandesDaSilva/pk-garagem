@@ -53,6 +53,7 @@
   --border: #767676;
   --border-strong: #111111;
   --row-alt: #f4f4f5;
+  --row-hover: #e4e4e7;
   --accent: #b91c1c;
   --accent-strong: #991b1b;
   --on-accent: #ffffff;
@@ -83,6 +84,7 @@
     --border: #767676;
     --border-strong: #111111;
     --row-alt: #f4f4f5;
+    --row-hover: #e4e4e7;
     --accent: #b91c1c;
     --accent-strong: #991b1b;
     --on-accent: #ffffff;
@@ -121,4 +123,52 @@
     outline: 3px solid var(--accent);
     outline-offset: 2px;
   }
+}
+
+/*
+  Feedback de mouse e toque em TUDO que é clicável: cursor de mãozinha,
+  transição curta (150ms) e resposta visível ao passar o mouse e ao
+  clicar — sem depender só de cor: o hover genérico escurece o fundo com
+  uma sombra interna (visível em botão branco, vermelho ou com borda) e
+  o clique aperta mais (sombra interna maior + leve afundar). Linhas de
+  tabela/lista clicáveis e rótulos com cursor-pointer ganham fundo
+  próprio no hover (--row-hover / --surface-2). Nada aparece SÓ no
+  hover: tudo continua visível e tocável no celular.
+  Fora de @layer de propósito: CSS sem layer vence as utilities do
+  Tailwind, então o hover ganha das classes bg-[...] das linhas/botões.
+*/
+button, [role="button"], a, summary, select,
+input[type="checkbox"], input[type="radio"] {
+  cursor: pointer;
+}
+button, [role="button"], a, summary, select, label,
+input, textarea, tbody tr {
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    filter 150ms ease,
+    transform 150ms ease;
+}
+@media (hover: hover) {
+  button:hover:not(:disabled),
+  [role="button"]:hover,
+  a:hover,
+  summary:hover {
+    box-shadow: inset 0 0 0 100vmax rgb(17 17 17 / 0.08);
+  }
+  label.cursor-pointer:hover {
+    background-color: var(--surface-2);
+  }
+  tbody tr.cursor-pointer:hover {
+    background-color: var(--row-hover);
+  }
+}
+button:active:not(:disabled),
+[role="button"]:active,
+a:active,
+summary:active {
+  box-shadow: inset 0 0 0 100vmax rgb(17 17 17 / 0.16);
+  transform: translateY(1px);
 }

@@ -22,6 +22,12 @@ export const FIELDS: {
     laborItems: { description: FieldProps };
     notes: FieldProps;
   };
+  listOrders: {
+    text: FieldProps;
+    date: FieldProps;
+    phone: FieldProps;
+  };
+  getReport: { start: FieldProps; end: FieldProps };
   saveClient: {
     name: FieldProps;
     phone: FieldProps;
@@ -60,6 +66,15 @@ export const FIELDS: {
       description: { name: "description", maxLength: 160, required: true },
     },
     notes: { name: "notes", maxLength: 1000 },
+  },
+  listOrders: {
+    text: { name: "text", maxLength: 120 },
+    date: { name: "date" },
+    phone: { name: "phone", maxLength: 30 },
+  },
+  getReport: {
+    start: { name: "start" },
+    end: { name: "end" },
   },
   saveClient: {
     name: { name: "name", maxLength: 120, required: true },

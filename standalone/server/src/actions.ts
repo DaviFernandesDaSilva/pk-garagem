@@ -1532,11 +1532,15 @@ export const Actions = {
   // ---------- ordens ----------
 
   listOrders: defineAction({
-    description: "Lista as ordens de serviço, mais recentes primeiro, com totais calculados.",
+    description:
+      "Lista as ordens de serviço, mais recentes primeiro, com totais calculados. Filtros opcionais: situação, cliente, data exata da ordem, telefone do cliente (só os dígitos importam) e texto livre — que procura em cliente, carro, número, observações e nas descrições das peças e dos serviços de mão de obra da ordem.",
     request: z.object({
       session: sessionField,
       status: orderStatus.optional(),
       clientId: z.number().int().positive().optional(),
+      date: dateStr.optional(),
+      phone: z.string().trim().max(30).optional(),
+      text: z.string().trim().max(120).optional(),
       limit: z.number().int().positive().max(300).default(100),
     }),
     response: z.object({ orders: z.array(orderOut) }),
@@ -1546,10 +1550,76 @@ export const Actions = {
       let rows = await db
         .select()
         .from(schema.orders)
-        .orderBy(desc(schema.orders.serviceDate), desc(schema.orders.id))
-        .limit(args.limit);
+        .orderBy(desc(schema.orders.serviceDate), desc(schema.orders.id));
       if (args.status) rows = rows.filter((r) => r.status === args.status);
       if (args.clientId) rows = rows.filter((r) => r.clientId === args.clientId);
+      if (args.date) rows = rows.filter((r) => r.serviceDate === args.date);
+
+      const phoneDigits = (args.phone ?? "").replace(/\D/g, "");
+      const q = (args.text ?? "").trim().toLowerCase();
+      if (phoneDigits.length >= 2 || q) {
+        // Telefone e texto livre precisam dos dados do cliente e das
+        // descrições das peças/serviços de cada ordem candidata.
+        const clientRows = await db.select().from(schema.clients);
+        const clientById = new Map(clientRows.map((c) => [c.id, c]));
+        if (phoneDigits.length >= 2) {
+          rows = rows.filter((r) =>
+            (clientById.get(r.clientId)?.phone ?? "")
+              .replace(/\D/g, "")
+              .includes(phoneDigits),
+          );
+        }
+        if (q) {
+          const ids = rows.map((r) => r.id);
+          const [outs, itemRows, laborRows] = await Promise.all([
+            toOrderOut(db, rows),
+            ids.length > 0
+              ? db
+                  .select()
+                  .from(schema.orderItems)
+                  .where(inArray(schema.orderItems.orderId, ids))
+              : Promise.resolve([] as (typeof schema.orderItems.$inferSelect)[]),
+            ids.length > 0
+              ? db
+                  .select()
+                  .from(schema.orderLaborItems)
+                  .where(inArray(schema.orderLaborItems.orderId, ids))
+              : Promise.resolve(
+                  [] as (typeof schema.orderLaborItems.$inferSelect)[],
+                ),
+          ]);
+          const outById = new Map(outs.map((o) => [o.id, o]));
+          const partsByOrder = new Map<number, string[]>();
+          for (const it of itemRows) {
+            const list = partsByOrder.get(it.orderId) ?? [];
+            list.push(it.description.toLowerCase());
+            partsByOrder.set(it.orderId, list);
+          }
+          for (const it of laborRows) {
+            const list = partsByOrder.get(it.orderId) ?? [];
+            list.push(it.description.toLowerCase());
+            partsByOrder.set(it.orderId, list);
+          }
+          const qDigits = q.replace(/\D/g, "");
+          rows = rows.filter((r) => {
+            const out = outById.get(r.id);
+            if (!out) return false;
+            if (out.clientName.toLowerCase().includes(q)) return true;
+            if (out.vehicleLabel.toLowerCase().includes(q)) return true;
+            if (String(out.number).includes(q)) return true;
+            if (out.notes.toLowerCase().includes(q)) return true;
+            if (
+              qDigits.length >= 2 &&
+              (clientById.get(r.clientId)?.phone ?? "")
+                .replace(/\D/g, "")
+                .includes(qDigits)
+            )
+              return true;
+            return (partsByOrder.get(r.id) ?? []).some((d) => d.includes(q));
+          });
+        }
+      }
+      rows = rows.slice(0, args.limit);
       return { orders: await toOrderOut(db, rows) };
     },
   }),
@@ -1850,11 +1920,13 @@ export const Actions = {
 
   getReport: defineAction({
     description:
-      "Relatório da semana ou do mês: totais, peças x mão de obra, gráfico por dia, por cliente e ordens do período.",
+      "Relatório da semana, do mês ou de um período personalizado (data inicial e final, até 366 dias): totais, peças x mão de obra, gráfico por dia, por cliente e ordens do período. No período personalizado, a comparação é com o período anterior de mesmo tamanho.",
     request: z.object({
       session: sessionField,
-      period: z.enum(["semana", "mes"]),
+      period: z.enum(["semana", "mes", "personalizado"]),
       today: dateStr,
+      start: dateStr.optional(),
+      end: dateStr.optional(),
     }),
     response: z.object({
       start: z.string(),
@@ -1881,7 +1953,40 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db;
       await requireUser(db, args.session);
-      const range = periodRange(args.period, args.today);
+      let range: { start: string; end: string; prevStart: string; prevEnd: string };
+      if (args.period === "personalizado") {
+        if (!args.start || !args.end) {
+          throw new Error(
+            "Escolha a data inicial e a data final do período personalizado.",
+          );
+        }
+        if (args.start > args.end) {
+          throw new Error(
+            "A data inicial precisa ser antes (ou igual) da data final.",
+          );
+        }
+        const startD = parseDay(args.start);
+        const endD = parseDay(args.end);
+        const days =
+          Math.round((endD.getTime() - startD.getTime()) / 86_400_000) + 1;
+        if (days > 366) {
+          throw new Error(
+            "O período personalizado pode ter no máximo 366 dias. Escolha um intervalo menor.",
+          );
+        }
+        const prevEnd = new Date(startD);
+        prevEnd.setUTCDate(startD.getUTCDate() - 1);
+        const prevStart = new Date(prevEnd);
+        prevStart.setUTCDate(prevEnd.getUTCDate() - (days - 1));
+        range = {
+          start: args.start,
+          end: args.end,
+          prevStart: fmtDay(prevStart),
+          prevEnd: fmtDay(prevEnd),
+        };
+      } else {
+        range = periodRange(args.period, args.today);
+      }
       const all = await db
         .select()
         .from(schema.orders)
