@@ -58,10 +58,10 @@ YAxis,
 } from "recharts";
 import { api, getSessionToken, setSessionToken, type ApiResponse } from "./api";
 import {
-  downloadOrderPdf,
-  downloadReportPdf,
-  shareOrderPdf,
-  shareOrderPdfFile,
+downloadOrderPdf,
+downloadReportPdf,
+shareOrderPdf,
+shareOrderPdfFile,
 } from "./pdf";
 
 setFailureNoticeText((_error, message) => {
@@ -988,6 +988,9 @@ type DraftItem = {
   description: string;
   qty: string;
   priceText: string;
+  // Marcada quando foi o cliente quem forneceu a peça: ela continua
+  // listada na ordem e no PDF, mas o valor fica fora de todos os totais.
+  providedByClient: boolean;
 };
 
 type DraftLabor = {
@@ -999,7 +1002,13 @@ type DraftLabor = {
 let draftKey = 0;
 function emptyItem(): DraftItem {
   draftKey += 1;
-  return { key: draftKey, description: "", qty: "1", priceText: "" };
+  return {
+    key: draftKey,
+    description: "",
+    qty: "1",
+    priceText: "",
+    providedByClient: false,
+  };
 }
 
 function emptyLabor(): DraftLabor {
@@ -1087,6 +1096,7 @@ function OrderFormScreen({
               description: it.description,
               qty: String(it.qty),
               priceText: moneyText(it.unitPriceCents),
+              providedByClient: it.providedByClient,
             }))
           : [emptyItem()],
       );
@@ -1121,6 +1131,7 @@ function OrderFormScreen({
   });
 
   const itemsCents = items.reduce((sum, it) => {
+    if (it.providedByClient) return sum;
     const price = parseMoney(it.priceText) ?? 0;
     const qty = Math.max(1, parseInt(it.qty, 10) || 1);
     return sum + (it.description.trim() ? price * qty : 0);
@@ -1233,7 +1244,12 @@ function OrderFormScreen({
       setError("Escolha o cliente. Se for novo, cadastre em “+ Novo cliente”.");
       return;
     }
-    const cleanItems: { description: string; qty: number; unitPriceCents: number }[] = [];
+    const cleanItems: {
+      description: string;
+      qty: number;
+      unitPriceCents: number;
+      providedByClient: boolean;
+    }[] = [];
     for (const it of items) {
       const desc = it.description.trim();
       if (!desc) {
@@ -1256,6 +1272,7 @@ function OrderFormScreen({
         description: desc,
         qty: Math.min(999, Math.max(1, parseInt(it.qty, 10) || 1)),
         unitPriceCents: price,
+        providedByClient: it.providedByClient,
       });
     }
     const cleanLabor: { description: string; unitPriceCents: number }[] = [];
@@ -1323,7 +1340,7 @@ function OrderFormScreen({
                 <div className="flex gap-2">
                   <select
                     aria-label="Cliente da ordem"
-                    className={inputCls}
+                    className={inputCls + " min-w-0 flex-1"}
                     value={clientId === "" ? "" : String(clientId)}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -1356,7 +1373,7 @@ function OrderFormScreen({
                 <div className="flex gap-2">
                   <select
                     aria-label="Carro da ordem"
-                    className={inputCls}
+                    className={inputCls + " min-w-0 flex-1"}
                     disabled={typeof clientId !== "number"}
                     value={vehicleId == null ? "" : String(vehicleId)}
                     onChange={(e) => {
@@ -1433,11 +1450,15 @@ function OrderFormScreen({
         <section aria-label="Peças e produtos">
           <SectionBar title="Peças e produtos" />
           <div className={panelCls + " border-t-0"}>
-            <div className="grid grid-cols-[1fr_4.5rem_7rem_2.75rem] items-center gap-1 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold tracking-wider uppercase sm:grid-cols-[1fr_5.5rem_9rem_7rem_2.75rem]">
+            {/* No celular a linha de títulos some: cada peça vira um bloco
+                empilhado com rótulos próprios (descrição ocupando a largura
+                toda, qtd./valor na linha de baixo). A tabela só aparece
+                a partir do sm. */}
+            <div className="hidden items-center gap-1 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold tracking-wider uppercase sm:grid sm:grid-cols-[1fr_5.5rem_9rem_7rem_2.75rem]">
               <span>Descrição</span>
               <span className="text-center">Qtd.</span>
               <span className="text-right">Valor unit.</span>
-              <span className="hidden text-right sm:block">Subtotal</span>
+              <span className="text-right">Subtotal</span>
               <span aria-hidden="true" />
             </div>
             <div className="divide-y divide-[var(--border)]">
@@ -1446,58 +1467,86 @@ function OrderFormScreen({
                 const qty = Math.max(1, parseInt(it.qty, 10) || 1);
                 const line = it.description.trim() ? price * qty : 0;
                 return (
-                  <div
-                    key={it.key}
-                    className="grid grid-cols-[1fr_4.5rem_7rem_2.75rem] items-center gap-1 px-3 py-1.5 sm:grid-cols-[1fr_5.5rem_9rem_7rem_2.75rem]"
-                  >
-                    <input
-                      {...FIELDS.saveOrder.items.description}
-                      aria-label={`Descrição da peça ${idx + 1}`}
-                      className={cellInputCls}
-                      placeholder="Ex.: Impulsor MP Hilux 2.7"
-                      value={it.description}
-                      onChange={(e) =>
-                        updateItem(it.key, { description: e.target.value })
-                      }
-                    />
-                    <input
-                      {...FIELDS.saveOrder.items.qty}
-                      type="number"
-                      inputMode="numeric"
-                      aria-label={`Quantidade da peça ${idx + 1}`}
-                      className={cellInputCls + " num text-center"}
-                      value={it.qty}
-                      onChange={(e) =>
-                        updateItem(it.key, { qty: e.target.value })
-                      }
-                    />
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label={`Valor unitário da peça ${idx + 1}`}
-                      className={cellInputCls + " num text-right"}
-                      placeholder="0,00"
-                      value={it.priceText}
-                      onChange={(e) =>
-                        updateItem(it.key, { priceText: e.target.value })
-                      }
-                    />
-                    <p className="num hidden pr-1 text-right text-base font-bold text-[var(--text)] sm:block">
-                      {line > 0 ? brl(line) : "—"}
-                    </p>
-                    <button
-                      type="button"
-                      aria-label={`Remover peça ${idx + 1}`}
-                      onClick={() => requestRemoveItem(it)}
-                      className="flex h-9 w-9 items-center justify-center text-[var(--red)] active:bg-[var(--surface-2)]"
-                    >
-                      <Trash2 size={20} />
-                    </button>
-                    {line > 0 ? (
-                      <p className="num col-span-4 pr-12 pb-1 text-right text-base font-bold text-[var(--dim)] sm:hidden">
+                  <div key={it.key} className="px-3 pt-2 sm:pt-1.5">
+                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_2.75rem] items-end gap-x-1.5 gap-y-1 sm:grid-cols-[minmax(0,1fr)_5.5rem_9rem_7rem_2.75rem] sm:items-center sm:gap-x-1">
+                      <div className="col-span-3 sm:col-span-1">
+                        <span className="mb-0.5 block text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
+                          Descrição
+                        </span>
+                        <input
+                          {...FIELDS.saveOrder.items.description}
+                          aria-label={`Descrição da peça ${idx + 1}`}
+                          className={cellInputCls}
+                          placeholder="Ex.: Impulsor MP Hilux 2.7"
+                          value={it.description}
+                          onChange={(e) =>
+                            updateItem(it.key, { description: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <span className="mb-0.5 block text-center text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
+                          Qtd.
+                        </span>
+                        <input
+                          {...FIELDS.saveOrder.items.qty}
+                          type="number"
+                          inputMode="numeric"
+                          aria-label={`Quantidade da peça ${idx + 1}`}
+                          className={cellInputCls + " num text-center"}
+                          value={it.qty}
+                          onChange={(e) =>
+                            updateItem(it.key, { qty: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <span className="mb-0.5 block text-right text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
+                          Valor unit.
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={`Valor unitário da peça ${idx + 1}`}
+                          className={cellInputCls + " num text-right"}
+                          placeholder="0,00"
+                          value={it.priceText}
+                          onChange={(e) =>
+                            updateItem(it.key, { priceText: e.target.value })
+                          }
+                        />
+                      </div>
+                      <p className="num hidden pr-1 text-right text-base font-bold text-[var(--text)] sm:block">
+                        {line > 0 && !it.providedByClient ? brl(line) : "—"}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label={`Remover peça ${idx + 1}`}
+                        onClick={() => requestRemoveItem(it)}
+                        className="flex h-10 w-10 items-center justify-center justify-self-center text-[var(--red)] active:bg-[var(--surface-2)]"
+                      >
+                        <Trash2 size={20} />
+                      </button>
+                    </div>
+                    {line > 0 && !it.providedByClient ? (
+                      <p className="num pt-1 pr-12 text-right text-base font-bold text-[var(--dim)] sm:hidden">
                         Subtotal: {brl(line)}
                       </p>
                     ) : null}
+                    <label className="flex cursor-pointer items-center gap-2 pt-1 pb-2 text-sm font-semibold text-[var(--dim)]">
+                      <input
+                        type="checkbox"
+                        checked={it.providedByClient}
+                        onChange={(e) =>
+                          updateItem(it.key, {
+                            providedByClient: e.target.checked,
+                          })
+                        }
+                        aria-label={`Marcar peça ${idx + 1} como fornecida pelo cliente`}
+                        className="h-5 w-5 shrink-0 accent-[var(--accent)]"
+                      />
+                      Fornecido pelo cliente
+                    </label>
                   </div>
                 );
               })}
@@ -1524,46 +1573,57 @@ function OrderFormScreen({
         <section aria-label="Mão de obra">
           <SectionBar title="Mão de obra" />
           <div className={panelCls + " border-t-0"}>
-            <div className="grid grid-cols-[1fr_7rem_2.75rem] items-center gap-1 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold tracking-wider uppercase sm:grid-cols-[1fr_9rem_2.75rem]">
+            {/* Mesmo esquema das peças: no celular o serviço ocupa a
+                largura toda e o valor vai pra linha de baixo. */}
+            <div className="hidden items-center gap-1 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold tracking-wider uppercase sm:grid sm:grid-cols-[1fr_9rem_2.75rem]">
               <span>Serviço</span>
               <span className="text-right">Valor</span>
               <span aria-hidden="true" />
             </div>
             <div className="divide-y divide-[var(--border)]">
               {laborItems.map((it, idx) => (
-                <div
-                  key={it.key}
-                  className="grid grid-cols-[1fr_7rem_2.75rem] items-center gap-1 px-3 py-1.5 sm:grid-cols-[1fr_9rem_2.75rem]"
-                >
-                  <input
-                    {...FIELDS.saveOrder.laborItems.description}
-                    aria-label={`Nome do serviço de mão de obra ${idx + 1}`}
-                    className={cellInputCls}
-                    placeholder="Ex.: Troca de embreagem"
-                    value={it.description}
-                    onChange={(e) =>
-                      updateLabor(it.key, { description: e.target.value })
-                    }
-                  />
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    aria-label={`Valor do serviço de mão de obra ${idx + 1}`}
-                    className={cellInputCls + " num text-right"}
-                    placeholder="0,00"
-                    value={it.priceText}
-                    onChange={(e) =>
-                      updateLabor(it.key, { priceText: e.target.value })
-                    }
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Remover serviço de mão de obra ${idx + 1}`}
-                    onClick={() => requestRemoveLabor(it)}
-                    className="flex h-9 w-9 items-center justify-center text-[var(--red)] active:bg-[var(--surface-2)]"
-                  >
-                    <Trash2 size={20} />
-                  </button>
+                <div key={it.key} className="px-3 py-2 sm:py-1.5">
+                  <div className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-end gap-x-1.5 gap-y-1 sm:grid-cols-[minmax(0,1fr)_9rem_2.75rem] sm:items-center sm:gap-x-1">
+                    <div className="col-span-2 sm:col-span-1">
+                      <span className="mb-0.5 block text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
+                        Serviço
+                      </span>
+                      <input
+                        {...FIELDS.saveOrder.laborItems.description}
+                        aria-label={`Nome do serviço de mão de obra ${idx + 1}`}
+                        className={cellInputCls}
+                        placeholder="Ex.: Troca de embreagem"
+                        value={it.description}
+                        onChange={(e) =>
+                          updateLabor(it.key, { description: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <span className="mb-0.5 block text-right text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
+                        Valor
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={`Valor do serviço de mão de obra ${idx + 1}`}
+                        className={cellInputCls + " num text-right"}
+                        placeholder="0,00"
+                        value={it.priceText}
+                        onChange={(e) =>
+                          updateLabor(it.key, { priceText: e.target.value })
+                        }
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remover serviço de mão de obra ${idx + 1}`}
+                      onClick={() => requestRemoveLabor(it)}
+                      className="flex h-10 w-10 items-center justify-center justify-self-center text-[var(--red)] active:bg-[var(--surface-2)]"
+                    >
+                      <Trash2 size={20} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1739,7 +1799,12 @@ function OrderViewScreen({
       status: Status;
       notes: string;
     };
-    items: { description: string; qty: number; unitPriceCents: number }[];
+    items: {
+      description: string;
+      qty: number;
+      unitPriceCents: number;
+      providedByClient: boolean;
+    }[];
     laborItems: { description: string; unitPriceCents: number }[];
   };
   const remove = useMutation({
@@ -1903,7 +1968,7 @@ function OrderViewScreen({
                 type="button"
                 disabled={pdfBusy || !settings}
                 onClick={() => void handleWhatsApp()}
-                className={primaryBtn}
+                className={primaryBtn + " max-sm:w-full"}
               >
                 <MessageCircle size={20} />
                 {pdfBusy ? "Gerando…" : "Enviar no WhatsApp"}
@@ -1912,7 +1977,7 @@ function OrderViewScreen({
                 type="button"
                 disabled={pdfBusy || !settings}
                 onClick={() => void handleShare()}
-                className={ghostBtn}
+                className={ghostBtn + " max-sm:flex-1"}
               >
                 <Share2 size={20} /> Compartilhar
               </button>
@@ -1920,7 +1985,7 @@ function OrderViewScreen({
                 type="button"
                 disabled={pdfBusy || !settings}
                 onClick={() => void handleDownloadPdf()}
-                className={ghostBtn}
+                className={ghostBtn + " max-sm:flex-1"}
               >
                 <Download size={20} /> Baixar PDF
               </button>
@@ -1928,7 +1993,7 @@ function OrderViewScreen({
                 <button
                   type="button"
                   onClick={() => onEdit(order.id)}
-                  className={ghostBtn}
+                  className={ghostBtn + " max-sm:flex-1"}
                 >
                   <Pencil size={20} /> Editar
                 </button>
@@ -1938,7 +2003,7 @@ function OrderViewScreen({
                   type="button"
                   disabled={setStatus.isPending}
                   onClick={() => setStatus.mutate("concluida")}
-                  className={ghostBtn}
+                  className={ghostBtn + " max-sm:flex-1"}
                 >
                   <Check size={20} /> Marcar concluída
                 </button>
@@ -1947,7 +2012,7 @@ function OrderViewScreen({
                   type="button"
                   disabled={setStatus.isPending}
                   onClick={() => setStatus.mutate("aberta")}
-                  className={ghostBtn}
+                  className={ghostBtn + " max-sm:flex-1"}
                 >
                   Reabrir ordem
                 </button>
@@ -1958,7 +2023,7 @@ function OrderViewScreen({
                     type="button"
                     disabled={setStatus.isPending}
                     onClick={() => setCancelOpen(true)}
-                    className={dangerBtn}
+                    className={dangerBtn + " max-sm:flex-1"}
                   >
                     <X size={20} /> Cancelar ordem
                   </button>
@@ -1968,7 +2033,7 @@ function OrderViewScreen({
                   type="button"
                   disabled={setStatus.isPending}
                   onClick={() => setStatus.mutate("aberta")}
-                  className={ghostBtn}
+                  className={ghostBtn + " max-sm:flex-1"}
                 >
                   Reativar ordem
                 </button>
@@ -1987,7 +2052,7 @@ function OrderViewScreen({
               </p>
             ) : null}
 
-            <div className="border-2 border-[var(--border-strong)] bg-white p-5 text-neutral-900 sm:p-7">
+            <div className="border-2 border-[var(--border-strong)] bg-white p-4 text-neutral-900 sm:p-7">
               <div className="text-center">
                 {settings?.logoUrl ? (
                   <img
@@ -1996,7 +2061,7 @@ function OrderViewScreen({
                     className="mx-auto mb-2 max-h-16 w-auto object-contain"
                   />
                 ) : null}
-                <p className="text-4xl font-bold italic">
+                <p className="text-3xl font-bold italic sm:text-4xl">
                   {(settings?.shopName ?? "PK Garagem").toUpperCase()}
                 </p>
                 <p className="mt-1 text-sm font-bold italic">
@@ -2026,7 +2091,7 @@ function OrderViewScreen({
               <table className="mt-2 w-full border-collapse text-sm">
                 <tbody>
                   <tr>
-                    <td className="w-36 border border-neutral-500 px-3 py-2 text-center">
+                    <td className="w-24 border border-neutral-500 px-3 py-2 text-center sm:w-36">
                       Cliente
                     </td>
                     <td className="border border-neutral-500 px-3 py-2">
@@ -2073,9 +2138,17 @@ function OrderViewScreen({
                         <td className="border border-neutral-500 px-3 py-2">
                           {it.description}
                           {it.qty > 1 ? ` (${it.qty}x)` : ""}
+                          {it.providedByClient ? (
+                            <span className="font-semibold">
+                              {" "}
+                              (fornecido pelo cliente)
+                            </span>
+                          ) : null}
                         </td>
-                        <td className="w-32 border border-neutral-500 px-3 py-2 text-right whitespace-nowrap">
-                          {brl(it.qty * it.unitPriceCents)}
+                        <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right whitespace-nowrap">
+                          {it.providedByClient
+                            ? "—"
+                            : brl(it.qty * it.unitPriceCents)}
                         </td>
                       </tr>
                     ))
@@ -2084,7 +2157,7 @@ function OrderViewScreen({
                       <td className="border border-neutral-500 px-3 py-2 text-neutral-500">
                         Nenhum produto lançado
                       </td>
-                      <td className="w-32 border border-neutral-500 px-3 py-2 text-right">
+                      <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right">
                         —
                       </td>
                     </tr>
@@ -2093,7 +2166,7 @@ function OrderViewScreen({
                     <td className="border border-neutral-500 px-3 py-2 text-center font-bold">
                       Total Produtos
                     </td>
-                    <td className="w-32 border border-neutral-500 px-3 py-2 text-right font-bold whitespace-nowrap">
+                    <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right font-bold whitespace-nowrap">
                       {brl(order.itemsCents)}
                     </td>
                   </tr>
@@ -2109,7 +2182,7 @@ function OrderViewScreen({
                         <td className="border border-neutral-500 px-3 py-2">
                           {it.description}
                         </td>
-                        <td className="w-32 border border-neutral-500 px-3 py-2 text-right whitespace-nowrap">
+                        <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right whitespace-nowrap">
                           {brl(it.unitPriceCents)}
                         </td>
                       </tr>
@@ -2124,7 +2197,7 @@ function OrderViewScreen({
                     <td className="border border-neutral-500 px-3 py-2 text-center text-base font-bold">
                       Total
                     </td>
-                    <td className="w-32 border border-neutral-500 px-3 py-2 text-right text-base font-bold whitespace-nowrap">
+                    <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right text-base font-bold whitespace-nowrap">
                       {brl(order.totalCents)}
                     </td>
                   </tr>
@@ -2137,7 +2210,7 @@ function OrderViewScreen({
                 </p>
               ) : null}
 
-              <div className="mt-10 grid grid-cols-2 gap-8 text-center text-sm">
+              <div className="mt-10 grid grid-cols-2 gap-4 text-center text-sm sm:gap-8">
                 <div>
                   <div className="border-t border-neutral-500 pt-1.5">
                     {client?.name ?? "Cliente"}
@@ -2184,6 +2257,7 @@ function OrderViewScreen({
                       description: it.description,
                       qty: it.qty,
                       unitPriceCents: it.unitPriceCents,
+                      providedByClient: it.providedByClient,
                     })),
                     laborItems: detail.data.laborItems.map((it) => ({
                       description: it.description,

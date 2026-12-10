@@ -260,6 +260,9 @@ const itemInput = z.object({
   description: z.string().trim().min(1, "Descreva a peça ou produto").max(160),
   qty: z.number().int().min(1).max(999).default(1),
   unitPriceCents: z.number().int().min(0).max(100_000_000),
+  // Peça fornecida pelo cliente: fica listada na ordem e no PDF, mas o
+  // valor não entra em nenhum total. Backups antigos não têm o campo.
+  providedByClient: z.boolean().default(false),
 });
 
 const laborInput = z.object({
@@ -317,7 +320,9 @@ async function itemsTotals(db: Db, orderIds: number[]) {
     .where(inArray(schema.orderItems.orderId, orderIds));
   for (const it of items) {
     const cur = totals.get(it.orderId) ?? { cents: 0, count: 0 };
-    cur.cents += it.qty * it.unitPriceCents;
+    // Peça fornecida pelo cliente entra na contagem de linhas, mas o
+    // valor dela não soma em total nenhum (nem produtos, nem geral).
+    if (it.providedByClient !== 1) cur.cents += it.qty * it.unitPriceCents;
     cur.count += 1;
     totals.set(it.orderId, cur);
   }
@@ -433,6 +438,7 @@ async function replaceItems(
         description: it.description,
         qty: it.qty,
         unitPriceCents: it.unitPriceCents,
+        providedByClient: it.providedByClient ? 1 : 0,
         sort: i,
       }),
     ),
@@ -637,6 +643,7 @@ async function buildBackupJson(
           description: it.description,
           qty: it.qty,
           unitPriceCents: it.unitPriceCents,
+          providedByClient: it.providedByClient === 1,
         })),
       laborItems: laborRows
         .filter((it) => it.orderId === o.id)
@@ -1635,6 +1642,7 @@ export const Actions = {
           description: z.string(),
           qty: z.number(),
           unitPriceCents: z.number(),
+          providedByClient: z.boolean(),
         }),
       ),
       laborItems: z.array(
@@ -1673,6 +1681,7 @@ export const Actions = {
           description: it.description,
           qty: it.qty,
           unitPriceCents: it.unitPriceCents,
+          providedByClient: it.providedByClient === 1,
         })),
         laborItems: laborRows.map((it) => ({
           id: it.id,

@@ -54,6 +54,9 @@ export const orderItems = sqliteTable("order_items", {
   description: text("description").notNull(),
   qty: integer("qty").notNull().default(1),
   unitPriceCents: integer("unit_price_cents").notNull().default(0),
+  // 1 = a peça foi fornecida pelo cliente: aparece listada na ordem e no
+  // PDF com essa identificação, mas o valor NÃO entra em nenhum total.
+  providedByClient: integer("provided_by_client").notNull().default(0),
   sort: integer("sort").notNull().default(0),
 });
 

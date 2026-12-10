@@ -57,6 +57,13 @@
       "when": 1796830415374,
       "tag": "0008_backup_events_and_auto_backup_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796914152887,
+      "tag": "0009_items_provided_by_client_flag",
+      "breakpoints": true
     }
   ]
 }

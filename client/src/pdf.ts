@@ -41,6 +41,79 @@ type PdfArgs = {
   settings: Settings;
 };
 
+// Carrega a logo salva nas configurações (URL do blob) e devolve a imagem
+// pronta pra embutir no PDF: data URL em PNG (normaliza PNG/JPG/WebP) e o
+// tamanho natural em pixels, pra manter a proporção ao desenhar. Se a
+// leitura falhar por qualquer motivo, devolve null e o PDF sai só com o
+// nome da oficina em texto, como era antes — a logo nunca pode quebrar a
+// geração do documento.
+type LogoImage = { dataUrl: string; width: number; height: number };
+
+async function loadLogoImage(url: string | null): Promise<LogoImage | null> {
+  if (!url) return null;
+  const drawToPng = async (src: string): Promise<LogoImage | null> => {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Não foi possível ler a logo."));
+      el.src = src;
+    });
+    if (img.naturalWidth === 0 || img.naturalHeight === 0) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx2d = canvas.getContext("2d");
+    if (!ctx2d) return null;
+    ctx2d.drawImage(img, 0, 0);
+    return {
+      dataUrl: canvas.toDataURL("image/png"),
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+    };
+  };
+  try {
+    // Caminho principal: baixa os bytes da logo e desenha a partir de um
+    // object URL (mesma origem, sem problema de canvas "tainted").
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("logo");
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      return await drawToPng(objectUrl);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    try {
+      return await drawToPng(url);
+    } catch {
+      return null;
+    }
+  }
+}
+
+// Desenha a logo centralizada no topo da página (altura máxima 18mm,
+// largura máxima 70mm, proporção mantida) e devolve o novo y, já abaixo
+// da imagem. Sem logo, devolve o y sem mexer.
+function drawLogoHeader(
+  doc: jsPDF,
+  logo: LogoImage | null,
+  pageW: number,
+  y: number,
+): number {
+  if (!logo) return y;
+  const maxH = 18;
+  const maxW = 70;
+  let h = maxH;
+  let w = (logo.width / logo.height) * h;
+  if (w > maxW) {
+    h = h * (maxW / w);
+    w = maxW;
+  }
+  doc.addImage(logo.dataUrl, "PNG", (pageW - w) / 2, y - 8, w, h);
+  return y + h + 3;
+}
+
 // Limpa um texto pra virar parte de nome de arquivo: espaços viram hífen e
 // saem os caracteres que não podem ir em nome de arquivo (/ \ : * ? " < > |).
 function fileNamePart(raw: string): string {
@@ -91,6 +164,9 @@ export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
   };
 
   // ---------- Cabeçalho ----------
+  // Logo da oficina (quando cadastrada nas configurações) acima do nome.
+  const logo = await loadLogoImage(settings.logoUrl);
+  y = drawLogoHeader(doc, logo, pageW, y);
   doc.setFont("helvetica", "bolditalic");
   doc.setFontSize(22);
   doc.text(settings.shopName.toUpperCase(), pageW / 2, y, { align: "center" });
@@ -200,9 +276,15 @@ export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
     drawValueRow("", "");
   } else {
     for (const it of items) {
-      const desc =
+      const base =
         it.qty > 1 ? `${it.description} (${it.qty}x)` : it.description;
-      drawValueRow(desc, brl(it.qty * it.unitPriceCents));
+      // Peça fornecida pelo cliente: listada e identificada, mas sem
+      // valor na coluna — ela não entra no Total Produtos nem no Total.
+      if (it.providedByClient) {
+        drawValueRow(`${base} (fornecido pelo cliente)`, "—");
+      } else {
+        drawValueRow(base, brl(it.qty * it.unitPriceCents));
+      }
     }
   }
   drawValueRow("Total Produtos", brl(order.itemsCents), {
@@ -303,6 +385,8 @@ export async function buildReportPdf(args: {
   };
 
   // ---------- Cabeçalho (igual ao da ordem) ----------
+  const logo = await loadLogoImage(settings.logoUrl);
+  y = drawLogoHeader(doc, logo, pageW, y);
   doc.setFont("helvetica", "bolditalic");
   doc.setFontSize(22);
   doc.text(settings.shopName.toUpperCase(), pageW / 2, y, { align: "center" });
