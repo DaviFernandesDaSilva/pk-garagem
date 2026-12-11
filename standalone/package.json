@@ -29,8 +29,10 @@
     "build:server": "bun build ./server/index.ts --target=bun --outfile=./dist/server.js",
     "dev": "bun run build:client && bun --watch server/index.ts",
     "drive:token": "bun scripts/get-drive-refresh-token.ts",
+    "generate:migrations": "bun scripts/generate-migrations.ts",
     "start": "NODE_ENV=production bun server/index.ts",
-    "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json"
+    "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json",
+    "vercel-build": "bun run build:client"
   },
   "type": "module"
 }

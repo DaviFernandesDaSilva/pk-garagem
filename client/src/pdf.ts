@@ -32,6 +32,11 @@ function padNum(n: number): string {
   return String(n).padStart(3, "0");
 }
 
+/** Desconto em pontos-base -> rótulo: 1000 -> "10%", 750 -> "7,5%". */
+function fmtPercent(bp: number): string {
+  return `${(bp / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+}
+
 type PdfArgs = {
   order: Order;
   items: OrderItem[];
@@ -287,10 +292,22 @@ export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
       }
     }
   }
-  drawValueRow("Total Produtos", brl(order.itemsCents), {
+  drawValueRow("Total Produtos", brl(order.itemsGrossCents), {
     bold: true,
     centerLabel: true,
   });
+  // Desconto nas peças (%): só aparece quando há desconto. O valor já
+  // exclui as peças fornecidas pelo cliente (fora do Total Produtos).
+  if (order.partsDiscountBp > 0) {
+    drawValueRow(
+      `Desconto nas peças (${fmtPercent(order.partsDiscountBp)})`,
+      `-${brl(order.partsDiscountCents)}`,
+    );
+    drawValueRow("Produtos com desconto", brl(order.itemsCents), {
+      bold: true,
+      centerLabel: true,
+    });
+  }
   y += 7;
 
   // ---------- Mão de obra ----------
@@ -301,7 +318,19 @@ export async function buildOrderPdf(args: PdfArgs): Promise<jsPDF> {
   y += 5;
 
   // ---------- Total geral ----------
+  // Com desconto no total (% sobre peças com desconto + mão de obra),
+  // mostra o subtotal e a linha do desconto antes do Total final.
   checkPage(10);
+  if (order.totalDiscountBp > 0) {
+    drawValueRow("Subtotal", brl(order.subtotalCents), {
+      bold: true,
+      centerLabel: true,
+    });
+    drawValueRow(
+      `Desconto (${fmtPercent(order.totalDiscountBp)})`,
+      `-${brl(order.totalDiscountCents)}`,
+    );
+  }
   drawValueRow("Total", brl(order.totalCents), {
     bold: true,
     centerLabel: true,

@@ -22,3 +22,13 @@ createRoot(rootEl).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// PWA: registra o service worker em contexto seguro (HTTPS na Vercel ou
+// localhost) para o celular oferecer "Instalar aplicativo".
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Sem service worker o sistema continua funcionando no navegador.
+    });
+  });
+}

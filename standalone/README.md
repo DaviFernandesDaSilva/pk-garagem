@@ -47,7 +47,7 @@ só tocar no nome e digitar a senha para entrar.
   (`POST /api/<ação>`) com as mesmas operações da versão do Muse: login e
   sessão, CRUD de clientes/veículos/ordens, relatórios, export/import de
   backup e upload para o Google Drive.
-- **Banco SQLite com Drizzle** (`drizzle/0001–0008.sql`) — criado
+- **Banco SQLite com Drizzle** (`drizzle/0001–0010.sql`) — criado
   automaticamente na primeira execução em `./data/pk-garagem.db`
   (não vai para o Git). As migrations são aplicadas sozinhas na subida.
 - **PWA** — manifest e ícones próprios (`client/manifest.webmanifest`,
@@ -126,21 +126,23 @@ Para ligar:
 
 Nunca coloque o `.env` no Git — ele já está no `.gitignore`.
 
-## Publicar depois (Vercel + Turso)
+## Publicar na Vercel + Turso (PWA)
 
-O caminho planejado, sem mudar o código do front:
+O projeto já está preparado para a Vercel: `vercel.json` (build do front,
+rotas `/api/*` e `/blobs/*` para a função serverless, agendador diário do
+backup), `api/index.ts` (handler serverless, o mesmo do servidor do PC) e
+PWA completo (manifest, ícones e service worker — o celular oferece
+"Instalar aplicativo").
 
-1. Suba este repositório para o GitHub.
-2. Na Vercel, crie um projeto a partir do repositório (o build do front já
-   está em `bun run build:client`; o servidor vira uma função/serverless ou
-   um serviço com o `dist/server.js`).
-3. Crie o banco no [Turso](https://turso.tech) e configure
-   `TURSO_DATABASE_URL` e `TURSO_AUTH_TOKEN` nas variáveis de ambiente da
-   Vercel — o servidor já sabe usar essas variáveis.
-4. Registre o domínio `.com.br` no [Registro.br](https://registro.br)
-   (ex.: `pkautocenter.com.br`) e aponte o DNS para a Vercel.
-5. Antes de trocar, exporte o backup JSON da versão atual e importe na
-   nova — os dados vão junto, com os mesmos números de ordem.
+O passo a passo completo — criar o banco no Turso, importar o repositório
+na Vercel apontando a **Root Directory** para `standalone`, configurar
+`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` e `CRON_SECRET`, migrar os dados
+pelo backup JSON, instalar no celular e ligar o domínio
+`pkautocenter.com.br` depois — está em **[DEPLOY-VERCEL.md](DEPLOY-VERCEL.md)**.
+
+Na Vercel o banco é obrigatoriamente o Turso: o disco da função serverless é
+temporário, então arquivo SQLite local não sobrevive lá. A logo da oficina
+fica guardada no próprio banco (tabela `blob_store`), pelo mesmo motivo.
 
 ## Estrutura
 
@@ -153,10 +155,12 @@ server/
   index.ts               Servidor Bun: estático + API /api/<ação> + agendador
   src/actions.ts         Todas as ações (login, CRUD, relatórios, backup)
   src/schema.ts          Tabelas (Drizzle)
-  src/db.ts              Conexão libsql + migrations
+  src/db.ts              Conexão libsql (Turso web ou SQLite local) + migrations
+  src/migrations.ts      Migrations embutidas (gerado de drizzle/)
+  src/http-handler.ts    Handler HTTP compartilhado (PC e Vercel)
   src/router.ts          Validação (zod) e despacho das ações
   src/ctx.ts             Contexto das ações (db, blobs, Drive)
-  src/blobs.ts           Logos: arquivos locais em ./data/blobs/
+  src/blobs.ts           Logos: guardadas no banco (blob_store)
   src/drive.ts           Google Drive via API REST (fetch, sem googleapis)
   src/privileged-contracts.ts  Contratos do Drive
 sdk/                     Substituto local do @hatch/space-sdk (só para esta
@@ -164,7 +168,10 @@ sdk/                     Substituto local do @hatch/space-sdk (só para esta
 scripts/
   build-client.ts        Build do front com bun build + Tailwind
   get-drive-refresh-token.ts  Gera o refresh_token do Google Drive
-drizzle/                 Migrations SQL 0001–0008
+api/index.ts             Entrypoint serverless da Vercel (mesmo handler do PC)
+vercel.json              Build, rotas, cron do backup e headers do PWA
+DEPLOY-VERCEL.md         Passo a passo do deploy (Turso + Vercel + PWA)
+drizzle/                 Migrations SQL 0001–0010
 ```
 
 ## O que foi adaptado em relação à versão do Muse

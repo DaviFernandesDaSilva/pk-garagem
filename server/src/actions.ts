@@ -272,6 +272,15 @@ const laborInput = z.object({
 
 const orderStatus = z.enum(["aberta", "concluida", "cancelada"]);
 
+// Desconto em porcentagem guardado em pontos-base: 10% = 1000,
+// 7,5% = 750, 100% = 10000. Backups antigos não têm os campos.
+const discountBp = z
+  .number()
+  .int()
+  .min(0, "O desconto não pode ser negativo.")
+  .max(10_000, "O desconto pode ser no máximo 100%.")
+  .default(0);
+
 const clientOut = z.object({
   id: z.number(),
   name: z.string(),
@@ -301,7 +310,17 @@ const orderOut = z.object({
   serviceDate: z.string(),
   status: orderStatus,
   laborCents: z.number(),
+  // Peças cobradas antes do desconto (fornecidas pelo cliente fora),
+  // desconto nas peças, peças já com desconto (itemsCents), subtotal
+  // (peças com desconto + mão de obra), desconto no total e o total
+  // final já com os dois descontos.
+  itemsGrossCents: z.number(),
+  partsDiscountBp: z.number(),
+  partsDiscountCents: z.number(),
   itemsCents: z.number(),
+  subtotalCents: z.number(),
+  totalDiscountBp: z.number(),
+  totalDiscountCents: z.number(),
   totalCents: z.number(),
   itemCount: z.number(),
   notes: z.string(),
@@ -327,6 +346,52 @@ async function itemsTotals(db: Db, orderIds: number[]) {
     totals.set(it.orderId, cur);
   }
   return totals;
+}
+
+/**
+ * Conta completa de uma ordem, fonte única de todos os totais (lista,
+ * tela da ordem, PDF, resumo e relatórios):
+ * 1. desconto nas peças (%) sobre as peças cobradas — as fornecidas
+ *    pelo cliente já ficaram fora de `itemsGrossCents`;
+ * 2. subtotal = peças com desconto + mão de obra;
+ * 3. desconto no total (%) sobre o subtotal;
+ * 4. total final = subtotal − desconto no total.
+ * Arredondamento: cada desconto é arredondado pro centavo mais próximo.
+ * Pros relatórios/resumo, o desconto no total é rateado entre peças e
+ * mão de obra na proporção de cada um no subtotal, pra que "peças" +
+ * "mão de obra (ganho)" fechem com o total movimentado já com desconto.
+ */
+function orderMoney(
+  row: Pick<OrderRow, "laborCents" | "partsDiscountBp" | "totalDiscountBp">,
+  itemsGrossCents: number,
+) {
+  const partsDiscountCents = Math.round(
+    (itemsGrossCents * row.partsDiscountBp) / 10_000,
+  );
+  const itemsCents = itemsGrossCents - partsDiscountCents;
+  const subtotalCents = itemsCents + row.laborCents;
+  const totalDiscountCents = Math.round(
+    (subtotalCents * row.totalDiscountBp) / 10_000,
+  );
+  const totalCents = subtotalCents - totalDiscountCents;
+  const laborShare =
+    subtotalCents > 0
+      ? Math.round((totalDiscountCents * row.laborCents) / subtotalCents)
+      : 0;
+  return {
+    itemsGrossCents,
+    partsDiscountBp: row.partsDiscountBp,
+    partsDiscountCents,
+    itemsCents,
+    laborCents: row.laborCents,
+    subtotalCents,
+    totalDiscountBp: row.totalDiscountBp,
+    totalDiscountCents,
+    totalCents,
+    // Valores finais (com os dois descontos) pros agregados.
+    reportItemsCents: itemsCents - (totalDiscountCents - laborShare),
+    reportLaborCents: row.laborCents - laborShare,
+  };
 }
 
 async function toOrderOut(
@@ -362,6 +427,7 @@ async function toOrderOut(
   );
   return rows.map((r) => {
     const t = totals.get(r.id) ?? { cents: 0, count: 0 };
+    const money = orderMoney(r, t.cents);
     return {
       id: r.id,
       number: r.number > 0 ? r.number : r.id,
@@ -371,9 +437,15 @@ async function toOrderOut(
       vehicleLabel: r.vehicleId ? (vehicleLabel.get(r.vehicleId) ?? "") : "",
       serviceDate: r.serviceDate,
       status: r.status,
-      laborCents: r.laborCents,
-      itemsCents: t.cents,
-      totalCents: t.cents + r.laborCents,
+      laborCents: money.laborCents,
+      itemsGrossCents: money.itemsGrossCents,
+      partsDiscountBp: money.partsDiscountBp,
+      partsDiscountCents: money.partsDiscountCents,
+      itemsCents: money.itemsCents,
+      subtotalCents: money.subtotalCents,
+      totalDiscountBp: money.totalDiscountBp,
+      totalDiscountCents: money.totalDiscountCents,
+      totalCents: money.totalCents,
       itemCount: t.count,
       notes: r.notes,
     };
@@ -553,6 +625,8 @@ const backupSchema = z.object({
         vehicleId: z.number().int().positive().nullable().default(null),
         serviceDate: dateStr,
         status: orderStatus.default("aberta"),
+        partsDiscountBp: discountBp,
+        totalDiscountBp: discountBp,
         notes: z.string().max(1000).default(""),
         items: z.array(itemInput).max(100).default([]),
         laborItems: z.array(laborInput).max(100).default([]),
@@ -635,6 +709,8 @@ async function buildBackupJson(
       vehicleId: o.vehicleId,
       serviceDate: o.serviceDate,
       status: o.status,
+      partsDiscountBp: o.partsDiscountBp,
+      totalDiscountBp: o.totalDiscountBp,
       notes: o.notes,
       createdAt: o.createdAt.toISOString(),
       items: itemRows
@@ -1694,7 +1770,7 @@ export const Actions = {
 
   saveOrder: defineAction({
     description:
-      "Cria ou atualiza uma ordem de serviço com cliente, carro, peças, valores e serviços de mão de obra (nome e valor de cada um). Ordem nova recebe o próximo número sequencial.",
+      "Cria ou atualiza uma ordem de serviço com cliente, carro, peças, valores, serviços de mão de obra (nome e valor de cada um) e descontos em porcentagem (nas peças e/ou no total, em pontos-base: 10% = 1000). Ordem nova recebe o próximo número sequencial.",
     request: z.object({
       session: sessionField,
       id: z.number().int().positive().optional(),
@@ -1702,6 +1778,8 @@ export const Actions = {
       vehicleId: z.number().int().positive().nullable().default(null),
       serviceDate: dateStr,
       status: orderStatus.default("aberta"),
+      partsDiscountBp: discountBp,
+      totalDiscountBp: discountBp,
       notes: z.string().trim().max(1000).default(""),
       items: z.array(itemInput).max(100).default([]),
       laborItems: z.array(laborInput).max(100).default([]),
@@ -1729,6 +1807,8 @@ export const Actions = {
         serviceDate: args.serviceDate,
         status: args.status,
         laborCents: args.laborItems.reduce((s, it) => s + it.unitPriceCents, 0),
+        partsDiscountBp: args.partsDiscountBp,
+        totalDiscountBp: args.totalDiscountBp,
         notes: args.notes,
         updatedAt: new Date(),
       };
@@ -1813,6 +1893,8 @@ export const Actions = {
         vehicleId: z.number().int().positive().nullable().default(null),
         serviceDate: dateStr,
         status: orderStatus,
+        partsDiscountBp: discountBp,
+        totalDiscountBp: discountBp,
         notes: z.string().trim().max(1000).default(""),
       }),
       items: z.array(itemInput).max(100).default([]),
@@ -1852,6 +1934,8 @@ export const Actions = {
         serviceDate: args.order.serviceDate,
         status: args.order.status,
         laborCents: args.laborItems.reduce((s, it) => s + it.unitPriceCents, 0),
+        partsDiscountBp: args.order.partsDiscountBp,
+        totalDiscountBp: args.order.totalDiscountBp,
         notes: args.order.notes,
       });
       await replaceItems(db, args.order.id, args.items);
@@ -1889,8 +1973,9 @@ export const Actions = {
         db,
         all.map((o) => o.id),
       );
-      const totalOf = (o: OrderRow) =>
-        (totals.get(o.id)?.cents ?? 0) + o.laborCents;
+      // Valores finais, já com os descontos das peças e do total.
+      const moneyOf = (o: OrderRow) =>
+        orderMoney(o, totals.get(o.id)?.cents ?? 0);
       const inRange = (o: OrderRow, s: string, e: string) =>
         o.status !== "cancelada" && o.serviceDate >= s && o.serviceDate <= e;
       const weekRows = all.filter((o) => inRange(o, week.start, week.end));
@@ -1907,17 +1992,26 @@ export const Actions = {
         )
         .slice(0, 10);
       return {
-        weekTotalCents: weekRows.reduce((s, o) => s + totalOf(o), 0),
-        weekLaborCents: weekRows.reduce((s, o) => s + o.laborCents, 0),
+        weekTotalCents: weekRows.reduce((s, o) => s + moneyOf(o).totalCents, 0),
+        weekLaborCents: weekRows.reduce(
+          (s, o) => s + moneyOf(o).reportLaborCents,
+          0,
+        ),
         weekItemsCents: weekRows.reduce(
-          (s, o) => s + (totals.get(o.id)?.cents ?? 0),
+          (s, o) => s + moneyOf(o).reportItemsCents,
           0,
         ),
         weekCount: weekRows.length,
-        monthTotalCents: monthRows.reduce((s, o) => s + totalOf(o), 0),
-        monthLaborCents: monthRows.reduce((s, o) => s + o.laborCents, 0),
+        monthTotalCents: monthRows.reduce(
+          (s, o) => s + moneyOf(o).totalCents,
+          0,
+        ),
+        monthLaborCents: monthRows.reduce(
+          (s, o) => s + moneyOf(o).reportLaborCents,
+          0,
+        ),
         monthItemsCents: monthRows.reduce(
-          (s, o) => s + (totals.get(o.id)?.cents ?? 0),
+          (s, o) => s + moneyOf(o).reportItemsCents,
           0,
         ),
         monthCount: monthRows.length,
@@ -2004,8 +2098,10 @@ export const Actions = {
         db,
         all.map((o) => o.id),
       );
-      const totalOf = (o: OrderRow) =>
-        (totals.get(o.id)?.cents ?? 0) + o.laborCents;
+      // Valores finais, já com os descontos das peças e do total.
+      const moneyOf = (o: OrderRow) =>
+        orderMoney(o, totals.get(o.id)?.cents ?? 0);
+      const totalOf = (o: OrderRow) => moneyOf(o).totalCents;
       const inCur = all.filter(
         (o) =>
           o.status !== "cancelada" &&
@@ -2053,16 +2149,16 @@ export const Actions = {
         start: range.start,
         end: range.end,
         totalCents: inCur.reduce((s, o) => s + totalOf(o), 0),
-        itemsCents: inCur.reduce(
-          (s, o) => s + (totals.get(o.id)?.cents ?? 0),
-          0,
-        ),
-        laborCents: inCur.reduce((s, o) => s + o.laborCents, 0),
+        itemsCents: inCur.reduce((s, o) => s + moneyOf(o).reportItemsCents, 0),
+        laborCents: inCur.reduce((s, o) => s + moneyOf(o).reportLaborCents, 0),
         orderCount: inCur.length,
         doneCount: inCur.filter((o) => o.status === "concluida").length,
         openCount: inCur.filter((o) => o.status === "aberta").length,
         prevTotalCents: prev.reduce((s, o) => s + totalOf(o), 0),
-        prevLaborCents: prev.reduce((s, o) => s + o.laborCents, 0),
+        prevLaborCents: prev.reduce(
+          (s, o) => s + moneyOf(o).reportLaborCents,
+          0,
+        ),
         daily: [...byDay.entries()].map(([date, totalCents]) => ({
           date,
           totalCents,
@@ -2332,6 +2428,8 @@ export const Actions = {
           serviceDate: o.serviceDate,
           status: o.status,
           laborCents: o.laborItems.reduce((s, it) => s + it.unitPriceCents, 0),
+          partsDiscountBp: o.partsDiscountBp,
+          totalDiscountBp: o.totalDiscountBp,
           notes: o.notes,
         });
         await replaceItems(db, o.id, o.items);

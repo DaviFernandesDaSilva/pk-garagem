@@ -10,7 +10,7 @@
 // chama `buildClient()` sozinho sempre que um arquivo de `client/` muda.
 
 import tailwind from "bun-plugin-tailwind";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +21,9 @@ export const projectRoot = join(
 const outdir = join(projectRoot, "client", "dist");
 
 export async function buildClient(): Promise<void> {
+  // Limpa builds antigos: sem isso os JS/CSS com hash de versões
+  // anteriores acumulam em client/dist/ e vão junto no deploy.
+  await rm(outdir, { recursive: true, force: true });
   await mkdir(outdir, { recursive: true });
   const result = await Bun.build({
     entrypoints: [join(projectRoot, "client", "src", "main.tsx")],
@@ -63,6 +66,7 @@ export async function buildClient(): Promise<void> {
 
   for (const file of [
     "manifest.webmanifest",
+    "sw.js",
     "icon-192.png",
     "icon-512.png",
     "icon-maskable-512.png",

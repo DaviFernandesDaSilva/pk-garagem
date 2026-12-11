@@ -64,6 +64,13 @@
       "when": 1796914152887,
       "tag": "0009_items_provided_by_client_flag",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797002418153,
+      "tag": "0010_order_discount_percents",
+      "breakpoints": true
     }
   ]
 }

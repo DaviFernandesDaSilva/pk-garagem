@@ -1,0 +1,60 @@
+{
+    "$schema": "https://openapi.vercel.sh/vercel.json",
+    "buildCommand": "bun run build:client",
+    "crons": [
+        {
+            "path": "/api/cron/backup",
+            "schedule": "0 12 * * *"
+        }
+    ],
+    "framework": null,
+    "headers": [
+        {
+            "headers": [
+                {
+                    "key": "Content-Type",
+                    "value": "application/manifest+json"
+                },
+                {
+                    "key": "Cache-Control",
+                    "value": "public, max-age=3600"
+                }
+            ],
+            "source": "/manifest.webmanifest"
+        },
+        {
+            "headers": [
+                {
+                    "key": "Cache-Control",
+                    "value": "no-cache"
+                }
+            ],
+            "source": "/sw.js"
+        },
+        {
+            "headers": [
+                {
+                    "key": "Cache-Control",
+                    "value": "no-cache"
+                }
+            ],
+            "source": "/index.html"
+        }
+    ],
+    "installCommand": "bun install --frozen-lockfile",
+    "outputDirectory": "client/dist",
+    "rewrites": [
+        {
+            "destination": "/api/index",
+            "source": "/api/:path*"
+        },
+        {
+            "destination": "/api/index",
+            "source": "/blobs/:path*"
+        },
+        {
+            "destination": "/index.html",
+            "source": "/((?!api/|blobs/).*)"
+        }
+    ]
+}

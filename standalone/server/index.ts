@@ -2,6 +2,8 @@
 //
 // - Serve o front compilado (`client/dist/`) e a API em `/api/<ação>`.
 // - Banco SQLite local (`./data/pk-garagem.db`) ou Turso via .env.
+// - Na Vercel, quem roda é `api/index.ts` com o mesmo handler HTTP
+//   (`server/src/http-handler.ts`); este arquivo é só o servidor do PC.
 // - A cada hora, verifica se o backup automático pro Google Drive está
 //   ligado e devido (a ação `runScheduledDriveBackup` decide isso).
 // - Em modo dev (`NODE_ENV` diferente de `production`), recompila o front
@@ -14,11 +16,10 @@ import { watch } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { buildClient, projectRoot } from "../scripts/build-client";
-import { readBlob } from "./src/blobs";
 import { Actions } from "./src/actions";
 import { createCtx } from "./src/ctx";
 import { migrate } from "./src/db";
-import { handleApiAction } from "./src/router";
+import { handleHttpRequest } from "./src/http-handler";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === "production";
@@ -106,29 +107,9 @@ const server = Bun.serve({
   async fetch(req) {
     const url = new URL(req.url);
 
-    if (url.pathname === "/api/health" && req.method === "GET") {
-      return Response.json({ ok: true, time: new Date().toISOString() });
-    }
-
-    if (url.pathname.startsWith("/api/") && req.method === "POST") {
-      const name = url.pathname.slice("/api/".length);
-      let body: unknown = {};
-      try {
-        body = await req.json();
-      } catch {
-        body = {};
-      }
-      const { status, payload } = await handleApiAction(name, body);
-      return Response.json(payload, { status });
-    }
-
-    if (url.pathname.startsWith("/blobs/") && req.method === "GET") {
-      const key = decodeURIComponent(url.pathname.slice("/blobs/".length));
-      const blob = await readBlob(key);
-      if (!blob) return new Response("Arquivo não encontrado.", { status: 404 });
-      return new Response(blob.bytes, {
-        headers: { "content-type": blob.contentType },
-      });
+    // API, blobs e health: mesmo handler da função serverless da Vercel.
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/blobs/")) {
+      return handleHttpRequest(req);
     }
 
     if (req.method === "GET") {

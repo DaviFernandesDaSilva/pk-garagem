@@ -1,0 +1,25 @@
+{
+    "compilerOptions": {
+        "allowJs": true,
+        "esModuleInterop": true,
+        "forceConsistentCasingInFileNames": true,
+        "isolatedModules": true,
+        "module": "ESNext",
+        "moduleDetection": "force",
+        "moduleResolution": "bundler",
+        "noEmit": true,
+        "skipLibCheck": true,
+        "strict": true,
+        "target": "ES2022",
+        "types": [
+            "bun-types"
+        ],
+        "verbatimModuleSyntax": true
+    },
+    "include": [
+        "api/**/*",
+        "server/**/*",
+        "sdk/**/*",
+        "scripts/**/*"
+    ]
+}

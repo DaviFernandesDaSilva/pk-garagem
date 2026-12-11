@@ -169,6 +169,36 @@ function parseMoney(text: string): number | null {
   return Math.round(v * 100);
 }
 
+/**
+ * Texto digitado -> desconto em pontos-base (10% = 1000, 7,5% = 750).
+ * Aceita "10", "10%", "7,5" e "7.5"; vazio é 0 (sem desconto).
+ * null se inválido ou maior que 100%.
+ */
+function parsePercentBp(text: string): number | null {
+  const t = text.trim().replace(/\s+/g, "").replace(/%$/, "");
+  if (!t) return 0;
+  if (!/^\d{1,3}([.,]\d{1,2})?$/.test(t)) return null;
+  const v = Number(t.replace(",", "."));
+  if (!Number.isFinite(v) || v < 0 || v > 100) return null;
+  return Math.round(v * 100);
+}
+
+/** Pontos-base -> texto do campo: 1000 -> "10", 750 -> "7,5", 0 -> "". */
+function percentText(bp: number): string {
+  if (bp === 0) return "";
+  return (bp / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+}
+
+/** Pontos-base -> rótulo: 1000 -> "10%", 750 -> "7,5%". */
+function fmtPercent(bp: number): string {
+  return `${(bp / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+}
+
+/** Valor em R$ (centavos) de um desconto em pontos-base sobre uma base. */
+function discountCents(baseCents: number, bp: number): number {
+  return Math.round((baseCents * bp) / 10_000);
+}
+
 /** Máscara de telefone enquanto digita: (88) 99999-0000 / (88) 3456-7890. */
 function maskPhone(value: string): string {
   const d = value.replace(/\D/g, "").slice(0, 11);
@@ -1051,7 +1081,15 @@ function OrderFormScreen({
   const [status, setStatus] = useState<Status>("aberta");
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [laborItems, setLaborItems] = useState<DraftLabor[]>([emptyLabor()]);
+  // Descontos em % como texto digitado ("10", "7,5"); vazio = sem desconto.
+  const [partsDiscountText, setPartsDiscountText] = useState("");
+  const [totalDiscountText, setTotalDiscountText] = useState("");
   const [notes, setNotes] = useState("");
+  // Opção C (celular): peça/serviço aparece como linha simples e expande
+  // ao tocar. Guarda as chaves das linhas expandidas à mão; linha ainda
+  // sem descrição (nova) nasce expandida — ver isOpen em cada lista.
+  const [openItems, setOpenItems] = useState<Set<number>>(new Set());
+  const [openLabor, setOpenLabor] = useState<Set<number>>(new Set());
   const [error, setError] = useState("");
   const [pendingRemove, setPendingRemove] = useState<
     | { kind: "item"; row: DraftItem }
@@ -1064,6 +1102,13 @@ function OrderFormScreen({
     | null
   >(null);
   const seeded = useRef(false);
+
+  // Abre sempre do topo: sem isso a tela pode montar já rolada (posição
+  // herdada da tela anterior) e o campo de data fica cortado atrás do
+  // cabeçalho fixo.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   const existing = useQuery({
     queryKey: ["order", orderId],
@@ -1088,6 +1133,8 @@ function OrderFormScreen({
       );
       setDate(o.serviceDate);
       setStatus(o.status);
+      setPartsDiscountText(percentText(o.partsDiscountBp));
+      setTotalDiscountText(percentText(o.totalDiscountBp));
       setNotes(o.notes);
       setItems(
         existing.data.items.length > 0
@@ -1130,7 +1177,8 @@ function OrderFormScreen({
       setError(e instanceof Error ? e.message : "Não foi possível salvar."),
   });
 
-  const itemsCents = items.reduce((sum, it) => {
+  // Peças cobradas (fornecidas pelo cliente fora) antes do desconto.
+  const itemsGrossCents = items.reduce((sum, it) => {
     if (it.providedByClient) return sum;
     const price = parseMoney(it.priceText) ?? 0;
     const qty = Math.max(1, parseInt(it.qty, 10) || 1);
@@ -1140,15 +1188,60 @@ function OrderFormScreen({
     const price = parseMoney(it.priceText) ?? 0;
     return sum + (it.description.trim() ? price : 0);
   }, 0);
-  const totalCents = itemsCents + laborCents;
+  // Descontos ao vivo: % nas peças sobre as peças cobradas; depois o
+  // % no total sobre (peças com desconto + mão de obra). Texto inválido
+  // conta como 0 na prévia e vira erro visível ao salvar.
+  const partsDiscountBp = parsePercentBp(partsDiscountText) ?? 0;
+  const partsDiscountCents = discountCents(itemsGrossCents, partsDiscountBp);
+  const itemsCents = itemsGrossCents - partsDiscountCents;
+  const subtotalCents = itemsCents + laborCents;
+  const totalDiscountBp = parsePercentBp(totalDiscountText) ?? 0;
+  const totalDiscountCents = discountCents(subtotalCents, totalDiscountBp);
+  const totalCents = subtotalCents - totalDiscountCents;
+  const partsDiscountInvalid =
+    partsDiscountText.trim() !== "" &&
+    parsePercentBp(partsDiscountText) == null;
+  const totalDiscountInvalid =
+    totalDiscountText.trim() !== "" &&
+    parsePercentBp(totalDiscountText) == null;
+
+  function toggleItemOpen(key: number) {
+    setOpenItems((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleLaborOpen(key: number) {
+    setOpenLabor((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   function updateItem(key: number, patch: Partial<DraftItem>) {
+    // Ao começar a escrever a descrição, a linha fica expandida: sem
+    // isso ela se recolheria sozinha assim que ganhasse texto.
+    if (patch.description?.trim()) {
+      setOpenItems((prev) =>
+        prev.has(key) ? prev : new Set(prev).add(key),
+      );
+    }
     setItems((prev) =>
       prev.map((it) => (it.key === key ? { ...it, ...patch } : it)),
     );
   }
 
   function updateLabor(key: number, patch: Partial<DraftLabor>) {
+    if (patch.description?.trim()) {
+      setOpenLabor((prev) =>
+        prev.has(key) ? prev : new Set(prev).add(key),
+      );
+    }
     setLaborItems((prev) =>
       prev.map((it) => (it.key === key ? { ...it, ...patch } : it)),
     );
@@ -1207,6 +1300,13 @@ function OrderFormScreen({
     const lr = lastRemoved;
     if (!lr) return;
     setLastRemoved(null);
+    // A linha restaurada volta expandida no celular, pra pessoa ver o
+    // que voltou.
+    if (lr.kind === "item") {
+      setOpenItems((prev) => new Set(prev).add(lr.row.key));
+    } else {
+      setOpenLabor((prev) => new Set(prev).add(lr.row.key));
+    }
     if (lr.kind === "item") {
       setItems((prev) => {
         const first = prev[0];
@@ -1240,6 +1340,10 @@ function OrderFormScreen({
 
   function handleSave() {
     setError("");
+    // Se der erro de validação numa linha, ela precisa estar visível:
+    // expande tudo no celular (no PC as linhas já ficam sempre abertas).
+    setOpenItems(new Set(items.map((i) => i.key)));
+    setOpenLabor(new Set(laborItems.map((i) => i.key)));
     if (typeof clientId !== "number") {
       setError("Escolha o cliente. Se for novo, cadastre em “+ Novo cliente”.");
       return;
@@ -1300,12 +1404,28 @@ function OrderFormScreen({
       );
       return;
     }
+    const partsBp = parsePercentBp(partsDiscountText);
+    if (partsBp == null) {
+      setError(
+        "Confira o desconto nas peças: digite uma porcentagem de 0 a 100 (ex.: 10 ou 7,5).",
+      );
+      return;
+    }
+    const totalBp = parsePercentBp(totalDiscountText);
+    if (totalBp == null) {
+      setError(
+        "Confira o desconto no total: digite uma porcentagem de 0 a 100 (ex.: 10 ou 7,5).",
+      );
+      return;
+    }
     save.mutate({
       ...(orderId ? { id: orderId } : {}),
       clientId,
       vehicleId,
       serviceDate: date,
       status,
+      partsDiscountBp: partsBp,
+      totalDiscountBp: totalBp,
       notes: notes.trim(),
       items: cleanItems,
       laborItems: cleanLabor,
@@ -1331,7 +1451,10 @@ function OrderFormScreen({
         }
         onBack={onBack}
       />
-      <div className="mx-auto max-w-6xl space-y-4 px-4 pt-4 pb-32">
+      {/* pb bem maior no celular: a barra fixa do total (com a área
+          segura do aparelho) não pode cobrir o último campo — era o
+          valor da mão de obra ficando escondido atrás dela. */}
+      <div className="mx-auto max-w-6xl space-y-4 px-4 pt-4 pb-52 sm:pb-32">
         <section aria-label="Dados da ordem">
           <SectionBar title="Dados da ordem" />
           <div className={panelCls + " border-t-0 p-3"}>
@@ -1450,10 +1573,9 @@ function OrderFormScreen({
         <section aria-label="Peças e produtos">
           <SectionBar title="Peças e produtos" />
           <div className={panelCls + " border-t-0"}>
-            {/* No celular a linha de títulos some: cada peça vira um bloco
-                empilhado com rótulos próprios (descrição ocupando a largura
-                toda, qtd./valor na linha de baixo). A tabela só aparece
-                a partir do sm. */}
+            {/* No celular (opção C) cada peça é uma linha simples —
+                descrição + subtotal — que expande ao tocar; a linha de
+                títulos e a tabela completa só aparecem a partir do sm. */}
             <div className="hidden items-center gap-1 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold tracking-wider uppercase sm:grid sm:grid-cols-[1fr_5.5rem_9rem_7rem_2.75rem]">
               <span>Descrição</span>
               <span className="text-center">Qtd.</span>
@@ -1466,8 +1588,47 @@ function OrderFormScreen({
                 const price = parseMoney(it.priceText) ?? 0;
                 const qty = Math.max(1, parseInt(it.qty, 10) || 1);
                 const line = it.description.trim() ? price * qty : 0;
+                const isOpen =
+                  openItems.has(it.key) || !it.description.trim();
                 return (
                   <div key={it.key} className="px-3 pt-2 sm:pt-1.5">
+                    {/* Linha simples da peça (só celular): descrição,
+                        subtotal e o selo de fornecido pelo cliente.
+                        Tocar expande/recolhe os campos de edição. */}
+                    <button
+                      type="button"
+                      onClick={() => toggleItemOpen(it.key)}
+                      aria-expanded={isOpen}
+                      aria-controls={`peca-campos-${it.key}`}
+                      aria-label={`Editar peça ${idx + 1}: ${it.description}`}
+                      className="flex w-full items-center gap-2 py-1 text-left sm:hidden"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-base font-semibold text-[var(--text)]">
+                          {it.description}
+                        </span>
+                        {it.providedByClient ? (
+                          <span className="block text-xs font-bold tracking-wider text-[var(--accent)] uppercase">
+                            Fornecido pelo cliente
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="num shrink-0 text-base font-bold text-[var(--text)]">
+                        {line > 0 ? brl(line) : "—"}
+                      </span>
+                      <ChevronDown
+                        size={20}
+                        aria-hidden="true"
+                        className={
+                          "shrink-0 text-[var(--dim)] " +
+                          (isOpen ? "rotate-180" : "")
+                        }
+                      />
+                    </button>
+                    <div
+                      id={`peca-campos-${it.key}`}
+                      className={(isOpen ? "" : "hidden ") + "sm:block"}
+                    >
                     <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_2.75rem] items-end gap-x-1.5 gap-y-1 sm:grid-cols-[minmax(0,1fr)_5.5rem_9rem_7rem_2.75rem] sm:items-center sm:gap-x-1">
                       <div className="col-span-3 sm:col-span-1">
                         <span className="mb-0.5 block text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
@@ -1547,6 +1708,7 @@ function OrderFormScreen({
                       />
                       Fornecido pelo cliente
                     </label>
+                    </div>
                   </div>
                 );
               })}
@@ -1556,9 +1718,60 @@ function OrderFormScreen({
                 Total produtos
               </span>
               <span className="num font-condensed text-xl font-bold">
-                {brl(itemsCents)}
+                {brl(itemsGrossCents)}
               </span>
             </div>
+            {/* Desconto em % sobre as peças cobradas (as fornecidas pelo
+                cliente já estão fora do Total produtos). */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--border)] px-3 py-2">
+              <label
+                htmlFor="desconto-pecas"
+                className="text-sm font-bold tracking-wider uppercase"
+              >
+                Desconto nas peças
+              </label>
+              <span className="flex items-center gap-1">
+                <input
+                  id="desconto-pecas"
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Desconto nas peças em porcentagem"
+                  aria-invalid={partsDiscountInvalid}
+                  className={cellInputCls + " num w-20 text-right"}
+                  placeholder="0"
+                  value={partsDiscountText}
+                  onChange={(e) => setPartsDiscountText(e.target.value)}
+                />
+                <span aria-hidden="true" className="font-bold">
+                  %
+                </span>
+              </span>
+              <span
+                className={
+                  "num ml-auto font-condensed text-xl font-bold " +
+                  (partsDiscountCents > 0
+                    ? "text-[var(--red)]"
+                    : "text-[var(--dim)]")
+                }
+              >
+                −{brl(partsDiscountCents)}
+              </span>
+            </div>
+            {partsDiscountInvalid ? (
+              <p className="px-3 pb-2 text-sm font-semibold text-[var(--red)]">
+                Digite uma porcentagem de 0 a 100 (ex.: 10 ou 7,5).
+              </p>
+            ) : null}
+            {partsDiscountBp > 0 ? (
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+                <span className="text-sm font-bold tracking-wider uppercase">
+                  Produtos com desconto
+                </span>
+                <span className="num font-condensed text-xl font-bold">
+                  {brl(itemsCents)}
+                </span>
+              </div>
+            ) : null}
           </div>
           <button
             type="button"
@@ -1573,16 +1786,49 @@ function OrderFormScreen({
         <section aria-label="Mão de obra">
           <SectionBar title="Mão de obra" />
           <div className={panelCls + " border-t-0"}>
-            {/* Mesmo esquema das peças: no celular o serviço ocupa a
-                largura toda e o valor vai pra linha de baixo. */}
+            {/* Mesmo esquema das peças (opção C): no celular o serviço é
+                uma linha simples que expande ao tocar. */}
             <div className="hidden items-center gap-1 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold tracking-wider uppercase sm:grid sm:grid-cols-[1fr_9rem_2.75rem]">
               <span>Serviço</span>
               <span className="text-right">Valor</span>
               <span aria-hidden="true" />
             </div>
             <div className="divide-y divide-[var(--border)]">
-              {laborItems.map((it, idx) => (
+              {laborItems.map((it, idx) => {
+                const price = parseMoney(it.priceText) ?? 0;
+                const isOpen =
+                  openLabor.has(it.key) || !it.description.trim();
+                return (
                 <div key={it.key} className="px-3 py-2 sm:py-1.5">
+                  {/* Linha simples do serviço (só celular): nome + valor;
+                      tocar expande/recolhe os campos de edição. */}
+                  <button
+                    type="button"
+                    onClick={() => toggleLaborOpen(it.key)}
+                    aria-expanded={isOpen}
+                    aria-controls={`servico-campos-${it.key}`}
+                    aria-label={`Editar serviço de mão de obra ${idx + 1}: ${it.description}`}
+                    className="flex w-full items-center gap-2 py-1 text-left sm:hidden"
+                  >
+                    <span className="block min-w-0 flex-1 truncate text-base font-semibold text-[var(--text)]">
+                      {it.description}
+                    </span>
+                    <span className="num shrink-0 text-base font-bold text-[var(--text)]">
+                      {price > 0 ? brl(price) : "—"}
+                    </span>
+                    <ChevronDown
+                      size={20}
+                      aria-hidden="true"
+                      className={
+                        "shrink-0 text-[var(--dim)] " +
+                        (isOpen ? "rotate-180" : "")
+                      }
+                    />
+                  </button>
+                  <div
+                    id={`servico-campos-${it.key}`}
+                    className={(isOpen ? "" : "hidden ") + "sm:block"}
+                  >
                   <div className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-end gap-x-1.5 gap-y-1 sm:grid-cols-[minmax(0,1fr)_9rem_2.75rem] sm:items-center sm:gap-x-1">
                     <div className="col-span-2 sm:col-span-1">
                       <span className="mb-0.5 block text-xs font-bold tracking-wider text-[var(--dim)] uppercase sm:hidden">
@@ -1624,8 +1870,10 @@ function OrderFormScreen({
                       <Trash2 size={20} />
                     </button>
                   </div>
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <div className="flex items-center justify-between gap-3 border-t border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2">
               <span className="text-sm font-bold tracking-wider uppercase">
@@ -1644,6 +1892,71 @@ function OrderFormScreen({
             <Plus size={20} strokeWidth={2.5} />
             Adicionar serviço de mão de obra
           </button>
+        </section>
+
+        {/* Fim da ordem: subtotal (peças com desconto + mão de obra),
+            desconto em % sobre esse total e o total final. */}
+        <section aria-label="Total da ordem">
+          <SectionBar title="Total da ordem" />
+          <div className={panelCls + " border-t-0"}>
+            {partsDiscountBp > 0 || totalDiscountBp > 0 ? (
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
+                <span className="text-sm font-bold tracking-wider uppercase">
+                  Subtotal
+                </span>
+                <span className="num font-condensed text-xl font-bold">
+                  {brl(subtotalCents)}
+                </span>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--border)] px-3 py-2">
+              <label
+                htmlFor="desconto-total"
+                className="text-sm font-bold tracking-wider uppercase"
+              >
+                Desconto no total
+              </label>
+              <span className="flex items-center gap-1">
+                <input
+                  id="desconto-total"
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Desconto no total em porcentagem"
+                  aria-invalid={totalDiscountInvalid}
+                  className={cellInputCls + " num w-20 text-right"}
+                  placeholder="0"
+                  value={totalDiscountText}
+                  onChange={(e) => setTotalDiscountText(e.target.value)}
+                />
+                <span aria-hidden="true" className="font-bold">
+                  %
+                </span>
+              </span>
+              <span
+                className={
+                  "num ml-auto font-condensed text-xl font-bold " +
+                  (totalDiscountCents > 0
+                    ? "text-[var(--red)]"
+                    : "text-[var(--dim)]")
+                }
+              >
+                −{brl(totalDiscountCents)}
+              </span>
+            </div>
+            {totalDiscountInvalid ? (
+              <p className="px-3 pb-2 text-sm font-semibold text-[var(--red)]">
+                Digite uma porcentagem de 0 a 100 (ex.: 10 ou 7,5).
+              </p>
+            ) : null}
+            <div className="flex items-center justify-between gap-3 border-t border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2">
+              <span className="text-sm font-bold tracking-wider uppercase">
+                Total
+              </span>
+              <span className="num font-condensed text-2xl font-bold">
+                {brl(totalCents)}
+              </span>
+            </div>
+          </div>
         </section>
 
         <Field label="Observações">
@@ -1725,6 +2038,9 @@ function OrderFormScreen({
           <div className="min-w-0 flex-1 text-white">
             <p className="num truncate text-sm font-semibold text-[var(--on-panel-dim)]">
               Peças {brl(itemsCents)} + mão de obra {brl(laborCents)}
+              {totalDiscountCents > 0
+                ? ` − desconto ${brl(totalDiscountCents)}`
+                : ""}
             </p>
             <p className="num font-condensed truncate text-2xl leading-none font-bold">
               Total {brl(totalCents)}
@@ -1797,6 +2113,8 @@ function OrderViewScreen({
       vehicleId: number | null;
       serviceDate: string;
       status: Status;
+      partsDiscountBp: number;
+      totalDiscountBp: number;
       notes: string;
     };
     items: {
@@ -2167,9 +2485,29 @@ function OrderViewScreen({
                       Total Produtos
                     </td>
                     <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right font-bold whitespace-nowrap">
-                      {brl(order.itemsCents)}
+                      {brl(order.itemsGrossCents)}
                     </td>
                   </tr>
+                  {order.partsDiscountBp > 0 ? (
+                    <>
+                      <tr>
+                        <td className="border border-neutral-500 px-3 py-2">
+                          Desconto nas peças ({fmtPercent(order.partsDiscountBp)})
+                        </td>
+                        <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right whitespace-nowrap">
+                          −{brl(order.partsDiscountCents)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border border-neutral-500 px-3 py-2 text-center font-bold">
+                          Produtos com desconto
+                        </td>
+                        <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right font-bold whitespace-nowrap">
+                          {brl(order.itemsCents)}
+                        </td>
+                      </tr>
+                    </>
+                  ) : null}
                 </tbody>
               </table>
 
@@ -2193,6 +2531,26 @@ function OrderViewScreen({
 
               <table className="mt-5 w-full border-collapse text-sm">
                 <tbody>
+                  {order.totalDiscountBp > 0 ? (
+                    <>
+                      <tr>
+                        <td className="border border-neutral-500 px-3 py-2 text-center font-bold">
+                          Subtotal
+                        </td>
+                        <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right font-bold whitespace-nowrap">
+                          {brl(order.subtotalCents)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border border-neutral-500 px-3 py-2">
+                          Desconto ({fmtPercent(order.totalDiscountBp)})
+                        </td>
+                        <td className="w-24 border border-neutral-500 sm:w-32 px-3 py-2 text-right whitespace-nowrap">
+                          −{brl(order.totalDiscountCents)}
+                        </td>
+                      </tr>
+                    </>
+                  ) : null}
                   <tr>
                     <td className="border border-neutral-500 px-3 py-2 text-center text-base font-bold">
                       Total
@@ -2251,6 +2609,8 @@ function OrderViewScreen({
                       vehicleId: order.vehicleId,
                       serviceDate: order.serviceDate,
                       status: order.status,
+                      partsDiscountBp: order.partsDiscountBp,
+                      totalDiscountBp: order.totalDiscountBp,
                       notes: order.notes,
                     },
                     items: detail.data.items.map((it) => ({

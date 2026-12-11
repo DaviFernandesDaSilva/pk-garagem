@@ -37,6 +37,13 @@ export const orders = sqliteTable("orders", {
     .notNull()
     .default("aberta"),
   laborCents: integer("labor_cents").notNull().default(0),
+  // Descontos em porcentagem, guardados em pontos-base (10% = 1000,
+  // 7,5% = 750) pra aceitar casas decimais sem erro de float.
+  // partsDiscountBp incide sobre o total das peças cobradas (as
+  // fornecidas pelo cliente ficam fora); totalDiscountBp incide sobre
+  // (peças já com desconto + mão de obra). Os dois podem coexistir.
+  partsDiscountBp: integer("parts_discount_bp").notNull().default(0),
+  totalDiscountBp: integer("total_discount_bp").notNull().default(0),
   notes: text("notes").notNull().default(""),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
