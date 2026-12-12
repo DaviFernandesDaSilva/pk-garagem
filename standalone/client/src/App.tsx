@@ -344,6 +344,95 @@ function StatusBadge({ status }: { status: Status }) {
   );
 }
 
+
+// ---------- animações (camada visual; nenhum comportamento muda) ----------
+// Tudo rápido (150-300ms, só a porta do login vai a ~600ms), nunca
+// bloqueando o uso, e desligado pra quem prefere menos movimento.
+
+function prefersReducedMotion(): boolean {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/** Vibraçãozinha curta ao salvar (Android; iOS simplesmente ignora). */
+function vibrateSuccess() {
+  try {
+    navigator.vibrate?.(40);
+  } catch {
+    // aparelho sem vibração: segue o jogo
+  }
+}
+
+/** Atraso da entrada em cascata das listas, com teto pra lista longa
+ *  não demorar: a 11ª linha em diante entra junto. */
+function cascadeDelay(index: number): React.CSSProperties {
+  return { animationDelay: `${Math.min(index, 10) * 30}ms` };
+}
+
+/** Check que se desenha, pro aviso de "salvou". */
+function AnimatedCheck({ size = 22 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="2"
+        className="pk-check-circle"
+      />
+      <path
+        d="M8 12.5l2.5 2.5L16 9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="pk-check-path"
+      />
+    </svg>
+  );
+}
+
+/** Valor em R$ contando até o total, tipo odômetro, ao abrir a tela.
+ *  Termina exatamente no valor real; com menos movimento, já nasce nele. */
+function CountUpBrl({ cents }: { cents: number }) {
+  const [shown, setShown] = useState(() =>
+    prefersReducedMotion() || cents <= 0 ? cents : 0,
+  );
+  useEffect(() => {
+    if (prefersReducedMotion() || cents <= 0) {
+      setShown(cents);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const duration = 600;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setShown(Math.round(cents * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cents]);
+  return (
+    <span aria-label={brl(cents)}>
+      <span aria-hidden="true">{brl(shown)}</span>
+    </span>
+  );
+}
+
 /** Barra de seção preta, como nos sistemas de gestão: título à esquerda. */
 function SectionBar({
   title,
@@ -408,18 +497,21 @@ function OrderRow({
   order,
   onOpen,
   alt,
+  index = 0,
 }: {
   order: Order;
   onOpen: (id: number) => void;
   alt?: boolean;
+  index?: number;
 }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(order.id)}
       aria-label={`Abrir ordem ${padNum(order.number)} de ${order.clientName}, ${STATUS_META[order.status].label}, total ${brl(order.totalCents)}`}
+      style={cascadeDelay(index)}
       className={
-        "block w-full px-3 py-2 text-left hover:bg-[var(--row-hover)] active:bg-[var(--surface-2)] " +
+        "pk-row-in block w-full px-3 py-2 text-left hover:bg-[var(--row-hover)] active:bg-[var(--surface-2)] " +
         (alt ? "bg-[var(--row-alt)]" : "bg-[var(--surface)]")
       }
     >
@@ -472,7 +564,13 @@ function OrderTable({
       </div>
       <div className="divide-y divide-[var(--border)]">
         {orders.map((o, i) => (
-          <OrderRow key={o.id} order={o} onOpen={onOpen} alt={i % 2 === 1} />
+          <OrderRow
+            key={o.id}
+            order={o}
+            onOpen={onOpen}
+            alt={i % 2 === 1}
+            index={i}
+          />
         ))}
       </div>
     </div>
@@ -522,11 +620,25 @@ function SplashLoading() {
         alt="Logo PK Auto Center"
         className="w-44 max-w-[60vw] sm:w-52"
       />
+      {/* Conta-giros: segmentos acendendo em sequência até o vermelho. */}
       <div
-        className="mt-6 h-1 w-44 max-w-[60vw] overflow-hidden bg-white/15 sm:w-52"
+        className="mt-6 flex w-44 max-w-[60vw] gap-1 sm:w-52"
         aria-hidden="true"
       >
-        <div className="pk-loading-bar h-full w-1/3 bg-[var(--accent)]" />
+        {Array.from({ length: 10 }, (_, i) => (
+          <span
+            key={i}
+            className={
+              "pk-rpm-seg h-2.5 flex-1 " +
+              (i >= 8
+                ? "bg-[var(--accent)]"
+                : i >= 6
+                  ? "bg-amber-500"
+                  : "bg-white")
+            }
+            style={{ animationDelay: `${i * 90}ms` }}
+          />
+        ))}
       </div>
       <p className="mt-4 text-sm font-semibold tracking-wide text-white/70">
         Carregando…
@@ -970,7 +1082,7 @@ function HomeScreen({
                   Resultado do mês até agora
                 </p>
                 <p className="num font-condensed text-4xl leading-tight font-bold text-[var(--text)]">
-                  {brl(d.monthLaborCents)}
+                  <CountUpBrl cents={d.monthLaborCents} />
                 </p>
                 <p className="text-sm text-[var(--dim)]">
                   mão de obra do mês
@@ -984,7 +1096,9 @@ function HomeScreen({
                 no mês
                 <span className="text-[var(--dim)]">{"  ·  "}</span>
                 Total movimentado{" "}
-                <span className="font-bold">{brl(d.monthTotalCents)}</span>
+                <span className="font-bold">
+                  <CountUpBrl cents={d.monthTotalCents} />
+                </span>
               </p>
             </div>
           ) : (
@@ -2754,7 +2868,7 @@ function OrderViewScreen({
               <span className="num text-base font-semibold text-[var(--dim)]">
                 {fmtDate(order.serviceDate)} · Total{" "}
                 <strong className="text-[var(--text)]">
-                  {brl(order.totalCents)}
+                  <CountUpBrl cents={order.totalCents} />
                 </strong>
               </span>
             </div>
@@ -2848,8 +2962,10 @@ function OrderViewScreen({
               </div>
             ) : null}
             {notice ? (
-              <p className="mb-4 flex items-start gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
-                <Check size={18} className="mt-0.5 shrink-0 text-[var(--green)]" />
+              <p className="pk-toast-in mb-4 flex items-center gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
+                <span className="text-[var(--green)]">
+                  <AnimatedCheck size={20} />
+                </span>
                 <span>{notice}</span>
               </p>
             ) : null}
@@ -3231,8 +3347,9 @@ function ClientsScreen({
                   <tr
                     key={c.id}
                     onClick={() => onOpenClient(c.id)}
+                    style={cascadeDelay(i)}
                     className={
-                      "cursor-pointer " +
+                      "pk-row-in cursor-pointer " +
                       (i % 2 === 1 ? "bg-[var(--row-alt)]" : "bg-[var(--surface)]")
                     }
                   >
@@ -3364,8 +3481,9 @@ function VehiclesScreen({
                 <tr
                   key={v.id}
                   onClick={() => onOpenClient(v.clientId)}
+                  style={cascadeDelay(i)}
                   className={
-                    "cursor-pointer " +
+                    "pk-row-in cursor-pointer " +
                     (i % 2 === 1 ? "bg-[var(--row-alt)]" : "bg-[var(--surface)]")
                   }
                 >
@@ -5064,8 +5182,10 @@ function UsersScreen({
     <>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {notice ? (
-        <p className="flex items-start gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
-          <Check size={18} className="mt-0.5 shrink-0 text-[var(--green)]" />
+        <p className="pk-toast-in flex items-center gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
+          <span className="text-[var(--green)]">
+            <AnimatedCheck size={20} />
+          </span>
           <span>{notice}</span>
         </p>
       ) : null}
@@ -5548,8 +5668,10 @@ function BackupsScreen({
 
         {error ? <ErrorNote>{error}</ErrorNote> : null}
         {notice ? (
-          <p className="flex items-start gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
-            <Check size={18} className="mt-0.5 shrink-0 text-[var(--green)]" />
+          <p className="pk-toast-in flex items-center gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
+            <span className="text-[var(--green)]">
+              <AnimatedCheck size={20} />
+            </span>
             <span>{notice}</span>
           </p>
         ) : null}
@@ -6002,8 +6124,10 @@ function SettingsScreen({ onBack }: { onBack: () => void }) {
 
         {error ? <ErrorNote>{error}</ErrorNote> : null}
         {notice ? (
-          <p className="flex items-start gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
-            <Check size={18} className="mt-0.5 shrink-0 text-[var(--green)]" />
+          <p className="pk-toast-in flex items-center gap-2 border border-[var(--green)] bg-[var(--surface)] px-3 py-2 text-sm font-semibold text-[var(--text)]">
+            <span className="text-[var(--green)]">
+              <AnimatedCheck size={20} />
+            </span>
             <span>{notice}</span>
           </p>
         ) : null}
@@ -6215,6 +6339,19 @@ function GarageApp({
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
     undoTimer.current = window.setTimeout(() => setUndoEntry(null), 10000);
   };
+  // Aviso de "salvou": check desenhando + vibração curta, some sozinho.
+  const [savedToast, setSavedToast] = useState<{
+    label: string;
+    key: number;
+  } | null>(null);
+  const savedTimer = useRef<number | null>(null);
+  const showSaved = (label: string) => {
+    vibrateSuccess();
+    setSavedToast({ label, key: Date.now() });
+    if (savedTimer.current) window.clearTimeout(savedTimer.current);
+    savedTimer.current = window.setTimeout(() => setSavedToast(null), 2600);
+  };
+
   const runUndo = () => {
     const entry = undoEntry;
     if (!entry) return;
@@ -6292,7 +6429,8 @@ function GarageApp({
     <UndoContext.Provider value={{ showUndo }}>
     <div className="min-h-screen bg-[var(--bg)] font-sans">
       {screen ? (
-        screen.kind === "orderForm" ? (
+        <div key={JSON.stringify(screen)} className="pk-screen-in">
+        {screen.kind === "orderForm" ? (
           <OrderFormScreen
             key={`order-form-${screen.orderId ?? "new"}-${screen.presetClientId ?? ""}-${screen.presetVehicleId ?? ""}`}
             orderId={screen.orderId}
@@ -6300,6 +6438,7 @@ function GarageApp({
             presetVehicleId={screen.presetVehicleId}
             onBack={back}
             onSaved={(id) => {
+              showSaved("Ordem salva.");
               setBackStack([]);
               setScreen({ kind: "orderView", orderId: id });
             }}
@@ -6319,6 +6458,7 @@ function GarageApp({
             clientId={screen.clientId}
             onBack={back}
             onSaved={(id) => {
+              showSaved("Cliente salvo.");
               if (screen.clientId) {
                 replace({ kind: "clientDetail", clientId: id });
                 return;
@@ -6354,6 +6494,7 @@ function GarageApp({
             vehicleId={screen.vehicleId}
             onBack={back}
             onSaved={(id) => {
+              showSaved("Carro salvo.");
               // Carro criado a partir do formulário de ordem: volta pra
               // ordem com o cliente e o carro novo já selecionados.
               const prev = backStack[backStack.length - 1];
@@ -6384,7 +6525,8 @@ function GarageApp({
           />
         ) : (
           <SettingsScreen key="settings" onBack={back} />
-        )
+        )}
+        </div>
       ) : (
         <>
           <SafeAreaTopScrim backgroundColor="#111111" />
@@ -6458,7 +6600,15 @@ function GarageApp({
               aria-label="Menu principal"
               className="mx-auto hidden w-full max-w-6xl px-5 md:block"
             >
-              <div className="flex">
+              <div className="relative flex">
+                {/* Destaque da aba ativa deslizando até ela. */}
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-0 left-0 w-1/5 border-b-[3px] border-[var(--accent)] bg-white/10 transition-transform duration-250 ease-out"
+                  style={{
+                    transform: `translateX(${tabs.findIndex((t) => t.key === tab) * 100}%)`,
+                  }}
+                />
                 {tabs.map((t) => (
                   <button
                     key={t.key}
@@ -6466,10 +6616,10 @@ function GarageApp({
                     onClick={() => goTab(t.key)}
                     aria-current={tab === t.key ? "page" : undefined}
                     className={
-                      "flex min-h-[2.75rem] flex-1 items-center justify-center gap-2 border-b-[3px] px-3 text-base " +
+                      "relative flex min-h-[2.75rem] flex-1 items-center justify-center gap-2 px-3 text-base " +
                       (tab === t.key
-                        ? "border-[var(--accent)] bg-white/10 font-bold text-white hover:bg-white/20"
-                        : "border-transparent font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white hover:underline hover:underline-offset-8")
+                        ? "font-bold text-white"
+                        : "font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white hover:underline hover:underline-offset-8")
                     }
                   >
                     {t.icon}
@@ -6482,6 +6632,7 @@ function GarageApp({
 
           <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-28 sm:px-5 md:pb-12">
             <InstallAppBanner className="mb-4" />
+            <div key={tab} className="pk-screen-in">
             {tab === "inicio" ? (
               <HomeScreen
                 onNewOrder={() => newOrder()}
@@ -6514,6 +6665,7 @@ function GarageApp({
                 }
               />
             )}
+            </div>
           </main>
 
           {/* Menu no celular: barra inferior preta, sempre no mesmo lugar. */}
@@ -6521,7 +6673,15 @@ function GarageApp({
             aria-label="Navegação principal"
             className="pk-asphalt fixed right-0 bottom-0 left-0 z-20 pb-safe print:hidden md:hidden"
           >
-            <div className="mx-auto grid w-full max-w-6xl grid-cols-5">
+            <div className="relative mx-auto grid w-full max-w-6xl grid-cols-5">
+              {/* Destaque da aba ativa deslizando até ela. */}
+              <span
+                aria-hidden="true"
+                className="absolute inset-y-0 left-0 w-1/5 border-t-[3px] border-[var(--accent)] bg-white/10 transition-transform duration-250 ease-out"
+                style={{
+                  transform: `translateX(${tabs.findIndex((t) => t.key === tab) * 100}%)`,
+                }}
+              />
               {tabs.map((t) => (
                 <button
                   key={t.key}
@@ -6530,10 +6690,10 @@ function GarageApp({
                   aria-current={tab === t.key ? "page" : undefined}
                   aria-label={t.label}
                   className={
-                    "flex min-h-[3.5rem] flex-col items-center justify-center gap-0.5 border-t-[3px] py-1.5 " +
+                    "relative flex min-h-[3.5rem] flex-col items-center justify-center gap-0.5 py-1.5 " +
                     (tab === t.key
-                      ? "border-[var(--accent)] bg-white/10 font-bold text-white active:bg-white/20"
-                      : "border-transparent font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white active:bg-white/20")
+                      ? "font-bold text-white active:bg-white/20"
+                      : "font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white active:bg-white/20")
                   }
                 >
                   {t.icon}
@@ -6549,7 +6709,7 @@ function GarageApp({
           className="fixed inset-x-0 bottom-0 z-40 px-3 pb-safe"
           role="status"
         >
-          <div className="mx-auto mb-16 flex max-w-xl items-center gap-3 border-2 border-[var(--border-strong)] bg-[var(--panel)] px-3 py-2 text-white md:mb-3">
+          <div className="pk-toast-in mx-auto mb-16 flex max-w-xl items-center gap-3 border-2 border-[var(--border-strong)] bg-[var(--panel)] px-3 py-2 text-white md:mb-3">
             <span className="min-w-0 flex-1 text-sm font-semibold">
               {undoEntry.label}
             </span>
@@ -6572,6 +6732,25 @@ function GarageApp({
           </div>
         </div>
       ) : null}
+      {savedToast ? (
+        <div
+          key={savedToast.key}
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-safe"
+          role="status"
+        >
+          <div
+            className={
+              "pk-toast-in mx-auto flex max-w-xl items-center gap-2.5 border-2 border-[var(--border-strong)] bg-[var(--panel)] px-3 py-2.5 text-white " +
+              (undoEntry ? "mb-32 md:mb-20" : "mb-16 md:mb-3")
+            }
+          >
+            <span className="text-green-400">
+              <AnimatedCheck size={24} />
+            </span>
+            <span className="text-base font-bold">{savedToast.label}</span>
+          </div>
+        </div>
+      ) : null}
     </div>
     </UndoContext.Provider>
     </AccessContext.Provider>
@@ -6583,6 +6762,9 @@ function GarageApp({
 export function App() {
   const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(() => getSessionToken());
+  // Porta de enrolar abrindo: só quando a pessoa acabou de entrar pelo
+  // login/primeiro acesso. Sessão já ativa na abertura não repete.
+  const [door, setDoor] = useState<"closed" | "opening" | null>(null);
 
   const access = useQuery({
     queryKey: ["access"],
@@ -6607,11 +6789,24 @@ export function App() {
   const handleDone = (t: string) => {
     setSessionToken(t);
     setToken(t);
+    if (!prefersReducedMotion()) setDoor("closed");
     void queryClient.invalidateQueries();
   };
 
+  // A porta só sobe quando o sistema já carregou atrás dela; se a
+  // sessão falhar, a porta some e volta pra tela de login.
+  useEffect(() => {
+    if (door === "closed" && me.data) {
+      setDoor("opening");
+      const timer = window.setTimeout(() => setDoor(null), 700);
+      return () => window.clearTimeout(timer);
+    }
+    if (door && me.error) setDoor(null);
+  }, [door, me.data, me.error]);
+
   const handleLogout = () => {
     void api.logout({}).catch(() => undefined);
+    setDoor(null);
     setSessionToken(null);
     setToken(null);
     queryClient.clear();
@@ -6630,6 +6825,25 @@ export function App() {
       ) : (
         <GarageApp user={me.data.user} onLogout={handleLogout} />
       )}
+      {door ? (
+        <div
+          aria-hidden="true"
+          className={
+            "pk-garage-door pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center " +
+            (door === "opening" ? "pk-door-open" : "")
+          }
+        >
+          <img
+            src={logoPk}
+            alt=""
+            className="h-28 w-28 object-contain drop-shadow-[0_6px_16px_rgb(0_0_0/0.65)] sm:h-32 sm:w-32"
+          />
+          <p className="font-condensed mt-3 text-4xl leading-none font-bold tracking-wider text-white uppercase [text-shadow:0_2px_8px_rgb(0_0_0/0.8)]">
+            PK Garagem
+          </p>
+          <div className="pk-road-line absolute right-0 bottom-0 left-0" />
+        </div>
+      ) : null}
     </div>
   );
 }

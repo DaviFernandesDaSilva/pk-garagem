@@ -169,26 +169,112 @@ button:active:not(:disabled),
 a:active,
 summary:active {
   box-shadow: inset 0 0 0 100vmax rgb(17 17 17 / 0.16);
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.99);
 }
 
-/* Barrinha da tela de carregamento inicial (SplashLoading): desliza em
-   loop, sem porcentagem. Quem prefere menos movimento vê a barra cheia. */
-@keyframes pk-loading-slide {
-  0% {
-    transform: translateX(-100%);
-  }
+/*
+  Pacote de animações (branch de teste animacoes): camada visual por
+  cima do visual aprovado, sem mudar layout nem comportamento.
+  - .pk-rpm-seg: conta-giros da tela de carregamento inicial —
+    segmentos acendendo em sequência até o vermelho, sem porcentagem.
+  - .pk-screen-in: troca de tela/aba entra com leve deslize e fade.
+  - .pk-row-in: linhas das listas entram em cascata (atraso via
+    animation-delay inline, com teto no componente).
+  - .pk-toast-in: aviso de "salvou"/desfazer sobe deslizando.
+  - .pk-check-*: check do aviso se desenhando.
+  - .pk-door-open: porta de enrolar subindo ao entrar no sistema.
+  fill-mode backwards de propósito: terminada a animação, nenhum
+  transform fica pra trás quebrando cabeçalho fixo (sticky) ou barra
+  fixa (fixed) dentro da tela.
+  Quem prefere menos movimento não vê nada disso: sem animação, sem
+  deslize, check já desenhado e conta-giros todo aceso.
+*/
+@keyframes pk-rpm {
+  0%,
+  55%,
   100% {
-    transform: translateX(300%);
+    opacity: 0.15;
+  }
+  25%,
+  40% {
+    opacity: 1;
   }
 }
-.pk-loading-bar {
-  animation: pk-loading-slide 1.1s ease-in-out infinite;
+.pk-rpm-seg {
+  opacity: 0.15;
+  animation: pk-rpm 1.15s ease-in-out infinite;
+}
+@keyframes pk-screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.pk-screen-in {
+  animation: pk-screen-in 220ms ease-out backwards;
+}
+@keyframes pk-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.pk-row-in {
+  animation: pk-row-in 240ms ease-out backwards;
+}
+@keyframes pk-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.pk-toast-in {
+  animation: pk-toast-in 250ms ease-out backwards;
+}
+@keyframes pk-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.pk-check-circle {
+  stroke-dasharray: 57;
+  stroke-dashoffset: 57;
+  animation: pk-check-draw 350ms ease-out forwards;
+}
+.pk-check-path {
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  animation: pk-check-draw 250ms ease-out 150ms forwards;
+}
+@keyframes pk-door-rise {
+  to {
+    transform: translateY(-100%);
+  }
+}
+.pk-door-open {
+  animation: pk-door-rise 600ms cubic-bezier(0.7, 0, 0.3, 1) forwards;
 }
 @media (prefers-reduced-motion: reduce) {
-  .pk-loading-bar {
+  .pk-rpm-seg,
+  .pk-screen-in,
+  .pk-row-in,
+  .pk-toast-in,
+  .pk-check-circle,
+  .pk-check-path,
+  .pk-door-open {
     animation: none;
-    width: 100%;
+  }
+  .pk-rpm-seg {
+    opacity: 1;
+  }
+  .pk-check-circle,
+  .pk-check-path {
+    stroke-dashoffset: 0;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
 
