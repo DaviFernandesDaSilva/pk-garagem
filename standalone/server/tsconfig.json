@@ -16,5 +16,8 @@
     "../api/**/*",
     "../sdk/**/*",
     "../scripts/**/*"
+  ],
+  "exclude": [
+    "../api/_handler.js"
   ]
 }

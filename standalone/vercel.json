@@ -1,6 +1,6 @@
 {
     "$schema": "https://openapi.vercel.sh/vercel.json",
-    "buildCommand": "bun run build:client",
+    "buildCommand": "bun run build:client && bun run build:api",
     "crons": [
         {
             "path": "/api/cron/backup",

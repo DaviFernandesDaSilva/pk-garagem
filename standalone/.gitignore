@@ -8,3 +8,4 @@ server/dist/
 dist/
 *.tsbuildinfo
 .DS_Store
+api/_handler.js

@@ -32,7 +32,8 @@
     "generate:migrations": "bun scripts/generate-migrations.ts",
     "start": "NODE_ENV=production bun server/index.ts",
     "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json",
-    "vercel-build": "bun run build:client"
+    "vercel-build": "bun run build:client && bun run build:api",
+    "build:api": "bun build ./server/src/http-handler.ts --target=node --format=esm --outfile=./api/_handler.js"
   },
   "type": "module"
 }

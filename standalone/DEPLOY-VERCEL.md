@@ -6,7 +6,9 @@ celular oferece **"Instalar aplicativo"** e o sistema vira um ícone na tela
 inicial (PWA), sem depender do Muse.
 
 O projeto já está preparado: `vercel.json` (build, rotas e agendador),
-`api/index.ts` (função serverless), manifest/ícones/service worker do PWA e
+`api/index.ts` (função serverless, que importa o bundle `api/_handler.js`
+gerado automaticamente no build por `bun run build:api` — não precisa
+commitar esse arquivo), manifest/ícones/service worker do PWA e
 leitura das variáveis do Turso. Você só precisa criar as contas e colar as
 chaves — **nunca coloque token ou senha no código nem no GitHub**.
 
