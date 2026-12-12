@@ -5791,6 +5791,7 @@ function GarageApp({
     queryFn: () => api.getSettings({}),
   });
   const shopName = settingsQuery.data?.settings.shopName ?? "PK Garagem";
+  const headerLogo = settingsQuery.data?.settings.logoUrl || logoPk;
 
   const tabs: { key: Tab; label: string; shortLabel: string; icon: React.ReactNode }[] = [
     { key: "inicio", label: "Início", shortLabel: "Início", icon: <Home size={20} /> },
@@ -5905,12 +5906,17 @@ function GarageApp({
           <header className="bg-[var(--panel)] text-white">
             <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-3 py-2 sm:px-4">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div
-                  className="flex h-9 w-9 shrink-0 items-center justify-center bg-[var(--accent)] text-white"
-                  aria-hidden="true"
-                >
-                  <Wrench size={20} />
-                </div>
+                {/* Logo da oficina: a das Configurações se houver, senão a
+                    padrão PK Auto Center. */}
+                <img
+                  src={headerLogo}
+                  alt={`Logo da ${shopName}`}
+                  className="h-11 w-11 shrink-0 object-contain"
+                  onError={(e) => {
+                    if (e.currentTarget.src !== logoPk)
+                      e.currentTarget.src = logoPk;
+                  }}
+                />
                 <div className="min-w-0">
                   <p className="font-condensed truncate text-2xl leading-none font-bold tracking-wider uppercase">
                     {shopName}
