@@ -269,11 +269,12 @@ function moneyText(cents: number): string {
 /* Status nunca é só cor: sempre ícone + texto + cor. */
 const STATUS_META: Record<
   Status,
-  { label: string; color: string; Icon: typeof Clock }
+  { label: string; color: string; bg: string; stripe: string; Icon: typeof Clock }
 > = {
-  aberta: { label: "Aberta", color: "var(--accent-strong)", Icon: Clock },
-  concluida: { label: "Concluída", color: "var(--green)", Icon: Check },
-  cancelada: { label: "Cancelada", color: "var(--red)", Icon: X },
+  // Luz de painel: âmbar = carro na oficina, verde = pronto, vermelho = cancelada.
+  aberta: { label: "Aberta", color: "var(--amber)", bg: "var(--amber-bg)", stripe: "#d97706", Icon: Clock },
+  concluida: { label: "Concluída", color: "var(--green)", bg: "var(--green-bg)", stripe: "#16a34a", Icon: Check },
+  cancelada: { label: "Cancelada", color: "var(--red)", bg: "var(--red-bg)", stripe: "#b91c1c", Icon: X },
 };
 
 // ---------- shared UI ----------
@@ -284,16 +285,16 @@ const STATUS_META: Record<
 */
 
 const inputCls =
-  "w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-base text-[var(--text)] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
+  "w-full min-h-[3rem] rounded-[var(--radius)] border-2 border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-base text-[var(--text)] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
 
 const primaryBtn =
-  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--accent-strong)] bg-[var(--accent)] px-4 py-2 text-sm font-bold tracking-wide text-[var(--on-accent)] uppercase hover:bg-[var(--accent-strong)] active:bg-[var(--accent-strong)] disabled:opacity-50";
+  "inline-flex min-h-[3rem] items-center justify-center gap-2 rounded-[var(--radius)] border-2 border-[var(--border-strong)] bg-[var(--accent)] px-5 py-2.5 text-base font-bold shadow-[3px_3px_0_#111111] tracking-wide text-[var(--on-accent)] uppercase hover:bg-[var(--accent-strong)] active:bg-[var(--accent-strong)] disabled:opacity-50";
 
 const ghostBtn =
-  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)] disabled:opacity-50";
+  "inline-flex min-h-[3rem] items-center justify-center gap-2 rounded-[var(--radius)] border-2 border-[var(--border-strong)] bg-[var(--surface)] px-5 py-2.5 text-base font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)] disabled:opacity-50";
 
 const dangerBtn =
-  "inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-[var(--radius)] border border-[var(--red)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--red)] hover:bg-[var(--surface-2)] hover:underline hover:underline-offset-4 active:bg-[var(--surface-2)] disabled:opacity-50";
+  "inline-flex min-h-[3rem] items-center justify-center gap-2 rounded-[var(--radius)] border-2 border-[var(--red)] bg-[var(--surface)] px-5 py-2.5 text-base font-semibold text-[var(--red)] hover:bg-[var(--surface-2)] hover:underline hover:underline-offset-4 active:bg-[var(--surface-2)] disabled:opacity-50";
 
 function Field({
   label,
@@ -335,11 +336,21 @@ function StatusBadge({ status }: { status: Status }) {
   const Icon = meta.Icon;
   return (
     <span
-      className="inline-flex items-center gap-1 text-sm font-bold whitespace-nowrap uppercase"
-      style={{ color: meta.color }}
+      className="inline-flex items-center gap-1.5 border-2 px-2 py-0.5 text-sm font-bold whitespace-nowrap uppercase"
+      style={{ color: meta.color, background: meta.bg, borderColor: meta.color }}
     >
+      <span className="pk-status-dot" style={{ background: meta.stripe, color: meta.stripe }} aria-hidden="true" />
       <Icon size={15} strokeWidth={2.5} />
       {meta.label}
+    </span>
+  );
+}
+
+/** Placa com cara de placa Mercosul: identifica o carro num olhar. */
+function PlateBadge({ plate }: { plate: string }) {
+  return (
+    <span className="pk-plate text-sm">
+      <span>{plate}</span>
     </span>
   );
 }
@@ -355,10 +366,10 @@ function SectionBar({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="pk-asphalt flex min-h-[2.25rem] items-center justify-between gap-3 px-3 py-1.5">
-      <h2 className="font-condensed flex items-center gap-2 text-base font-bold tracking-wider text-white uppercase">
+    <div className="pk-asphalt flex min-h-[2.75rem] items-center justify-between gap-3 px-3 py-2">
+      <h2 className="font-condensed flex items-center gap-2.5 text-lg font-bold tracking-wider text-white uppercase">
         {icon ? (
-          <span className="text-[var(--accent)]" aria-hidden="true">
+          <span className="flex h-7 w-7 items-center justify-center bg-[var(--accent)] text-white" aria-hidden="true">
             {icon}
           </span>
         ) : null}
@@ -370,10 +381,10 @@ function SectionBar({
 }
 
 /** Painel com borda forte e cantos retos. */
-const panelCls = "border border-[var(--border-strong)] bg-[var(--surface)]";
+const panelCls = "pk-card";
 
 const thCls =
-  "border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2 text-left text-xs font-bold tracking-wider text-[var(--text)] uppercase";
+  "border-b-2 border-[var(--border-strong)] bg-[var(--panel)] px-3 py-2.5 text-left text-xs font-bold tracking-wider text-white uppercase";
 const tdCls = "px-3 py-2 align-top";
 
 function ScreenHeader({
@@ -419,20 +430,21 @@ function OrderRow({
       onClick={() => onOpen(order.id)}
       aria-label={`Abrir ordem ${padNum(order.number)} de ${order.clientName}, ${STATUS_META[order.status].label}, total ${brl(order.totalCents)}`}
       className={
-        "block w-full px-3 py-2 text-left hover:bg-[var(--row-hover)] active:bg-[var(--surface-2)] " +
+        "pk-card block w-full border-l-8 px-3 py-3 text-left hover:bg-[var(--row-hover)] active:bg-[var(--surface-2)] " +
         (alt ? "bg-[var(--row-alt)]" : "bg-[var(--surface)]")
       }
+      style={{ borderLeftColor: STATUS_META[order.status].stripe }}
     >
       <span className="flex items-start justify-between gap-3">
         <span className="min-w-0">
-          <span className="num block text-sm font-bold text-[var(--text)]">
+          <span className="num inline-block bg-[var(--panel)] px-1.5 py-0.5 text-sm font-bold text-white">
             OS {padNum(order.number)}
             <span className="font-semibold text-[var(--dim)]">
               {"  ·  "}
               {fmtDate(order.serviceDate)}
             </span>
           </span>
-          <span className="block truncate text-base leading-snug font-bold text-[var(--text)]">
+          <span className="mt-1 block truncate text-lg leading-snug font-bold text-[var(--text)]">
             {order.clientName}
           </span>
           {order.vehicleLabel ? (
@@ -442,7 +454,7 @@ function OrderRow({
           ) : null}
         </span>
         <span className="shrink-0 text-right">
-          <span className="num font-condensed block text-xl leading-tight font-bold text-[var(--text)]">
+          <span className="num font-condensed block text-2xl leading-tight font-bold text-[var(--text)]">
             {brl(order.totalCents)}
           </span>
           <StatusBadge status={order.status} />
@@ -461,16 +473,8 @@ function OrderTable({
   onOpen: (id: number) => void;
 }) {
   return (
-    <div className={panelCls}>
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2">
-        <span className="text-xs font-bold tracking-wider text-[var(--text)] uppercase">
-          Ordem · cliente
-        </span>
-        <span className="text-xs font-bold tracking-wider text-[var(--text)] uppercase">
-          Total · situação
-        </span>
-      </div>
-      <div className="divide-y divide-[var(--border)]">
+    <div>
+      <div className="space-y-3">
         {orders.map((o, i) => (
           <OrderRow key={o.id} order={o} onOpen={onOpen} alt={i % 2 === 1} />
         ))}
@@ -489,8 +493,8 @@ function EmptyState({
   hint: string;
 }) {
   return (
-    <div className="border border-[var(--border)] bg-[var(--surface)] px-4 py-6 text-center">
-      <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center border border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--text)]">
+    <div className="pk-card px-4 py-8 text-center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center bg-[var(--panel)] text-white">
         {icon}
       </div>
       <p className="text-base font-bold text-[var(--text)]">{title}</p>
@@ -953,67 +957,32 @@ function HomeScreen({
   });
   const monthName = MONTHS[Number(today.split("-")[1]) - 1] ?? "";
   const d = summary.data;
+  const openCount = d?.openOrders.length ?? 0;
 
+  // Início "bancada da oficina" (DESIGN.md): a ação do dia primeiro,
+  // depois os carros que estão na oficina, por último o dinheiro do mês.
   return (
-    <div className="space-y-4">
-      <section aria-label="Resumo do mês">
-        <SectionBar title={`Resumo · ${monthName}`} icon={<Gauge size={18} />} />
-        <div className={panelCls + " border-t-0"}>
-          {summary.isPending ? (
-            <p className="px-3 py-4 text-base font-semibold text-[var(--dim)]">
-              Carregando…
-            </p>
-          ) : d ? (
-            <div>
-              <div className="px-3 py-3">
-                <p className="text-sm font-bold tracking-wider text-[var(--dim)] uppercase">
-                  Resultado do mês até agora
-                </p>
-                <p className="num font-condensed text-4xl leading-tight font-bold text-[var(--text)]">
-                  {brl(d.monthLaborCents)}
-                </p>
-                <p className="text-sm text-[var(--dim)]">
-                  mão de obra do mês
-                </p>
-              </div>
-              <p className="num border-t border-[var(--border)] px-3 py-2 text-base text-[var(--text)]">
-                <span className="font-bold">
-                  {d.monthCount}{" "}
-                  {d.monthCount === 1 ? "ordem" : "ordens"}
-                </span>{" "}
-                no mês
-                <span className="text-[var(--dim)]">{"  ·  "}</span>
-                Total movimentado{" "}
-                <span className="font-bold">{brl(d.monthTotalCents)}</span>
-              </p>
-            </div>
-          ) : (
-            <p className="px-3 py-4 text-base font-semibold text-[var(--dim)]">
-              Não foi possível carregar o resumo agora.
-            </p>
-          )}
-        </div>
-      </section>
-
+    <div className="space-y-5">
       {can("createOrder") ? (
         <button
           type="button"
           onClick={onNewOrder}
-          className="flex min-h-[3rem] w-full items-center justify-center gap-2 border border-[var(--accent-strong)] bg-[var(--accent)] px-4 py-2.5 text-base font-bold tracking-wide text-[var(--on-accent)] uppercase hover:bg-[var(--accent-strong)] active:bg-[var(--accent-strong)]"
+          className="flex min-h-[4.5rem] w-full items-center justify-center gap-3 border-2 border-[var(--border-strong)] bg-[var(--accent)] px-4 py-3 text-xl font-bold tracking-wide text-[var(--on-accent)] uppercase shadow-[5px_5px_0_#111111] hover:bg-[var(--accent-strong)] active:bg-[var(--accent-strong)]"
         >
-          <Plus size={22} strokeWidth={2.5} />
+          <Wrench size={28} strokeWidth={2.5} />
           Nova ordem de serviço
         </button>
       ) : null}
 
-      <section aria-label="Ordens em aberto">
+      <section aria-label="Carros na oficina">
         <SectionBar
-          title="Ordens em aberto"
+          title={openCount > 0 ? `Carros na oficina · ${openCount}` : "Carros na oficina"}
+          icon={<CarFront size={18} />}
           right={
             <button
               type="button"
               onClick={onGoOrders}
-              className="flex min-h-[2.25rem] items-center gap-1 px-2 text-sm font-bold text-white uppercase hover:bg-white/10 hover:underline hover:underline-offset-4 active:bg-white/20"
+              className="flex min-h-[2.75rem] items-center gap-1 px-2 text-sm font-bold text-white uppercase hover:bg-white/10 hover:underline hover:underline-offset-4 active:bg-white/20"
             >
               Ver todas
               <ChevronRight size={16} />
@@ -1029,10 +998,58 @@ function HomeScreen({
             <OrderTable orders={d.openOrders} onOpen={onOpenOrder} />
           ) : (
             <EmptyState
-              icon={<Wrench size={20} />}
-              title="Nenhuma ordem em aberto"
-              hint="Quando um carro entrar na oficina, toque em “Nova ordem de serviço”."
+              icon={<Wrench size={24} />}
+              title="Nenhum carro na oficina"
+              hint="Quando um carro entrar, toque em “Nova ordem de serviço”."
             />
+          )}
+        </div>
+      </section>
+
+      <section aria-label="Resumo do mês">
+        <SectionBar title={`Resumo · ${monthName}`} icon={<Gauge size={18} />} />
+        <div className="pk-asphalt border-2 border-t-0 border-[var(--border-strong)] text-white">
+          {summary.isPending ? (
+            <p className="px-4 py-4 text-base font-semibold text-[var(--on-panel-dim)]">
+              Carregando…
+            </p>
+          ) : d ? (
+            <div>
+              <div className="px-4 py-3">
+                <p className="text-sm font-bold tracking-wider text-[var(--on-panel-dim)] uppercase">
+                  Ganho da oficina no mês · mão de obra
+                </p>
+                <p className="num font-condensed text-5xl leading-tight font-bold">
+                  {brl(d.monthLaborCents)}
+                </p>
+              </div>
+              <div className="grid grid-cols-3 divide-x divide-white/25 border-t border-white/25">
+                <div className="px-3 py-2.5">
+                  <p className="num font-condensed text-2xl leading-none font-bold">{d.monthCount}</p>
+                  <p className="mt-1 text-xs font-bold tracking-wider text-[var(--on-panel-dim)] uppercase">
+                    {d.monthCount === 1 ? "ordem no mês" : "ordens no mês"}
+                  </p>
+                </div>
+                <div className="px-3 py-2.5">
+                  <p className="num font-condensed text-2xl leading-none font-bold">{openCount}</p>
+                  <p className="mt-1 text-xs font-bold tracking-wider text-[var(--on-panel-dim)] uppercase">
+                    em aberto
+                  </p>
+                </div>
+                <div className="px-3 py-2.5">
+                  <p className="num font-condensed truncate text-2xl leading-none font-bold">
+                    {brl(d.monthTotalCents)}
+                  </p>
+                  <p className="mt-1 text-xs font-bold tracking-wider text-[var(--on-panel-dim)] uppercase">
+                    movimentado
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="px-4 py-4 text-base font-semibold text-[var(--on-panel-dim)]">
+              Não foi possível carregar o resumo agora.
+            </p>
           )}
         </div>
       </section>
@@ -3383,8 +3400,8 @@ function VehiclesScreen({
                       </span>
                     ) : null}
                   </td>
-                  <td className={tdCls + " num hidden text-base font-semibold sm:table-cell"}>
-                    {v.plate || "—"}
+                  <td className={tdCls + " hidden sm:table-cell"}>
+                    {v.plate ? <PlateBadge plate={v.plate} /> : "—"}
                   </td>
                   <td className={tdCls + " num hidden text-base sm:table-cell"}>
                     {v.year || "—"}
@@ -6468,7 +6485,7 @@ function GarageApp({
                     className={
                       "flex min-h-[2.75rem] flex-1 items-center justify-center gap-2 border-b-[3px] px-3 text-base " +
                       (tab === t.key
-                        ? "border-[var(--accent)] bg-white/10 font-bold text-white hover:bg-white/20"
+                        ? "border-[var(--accent)] bg-[var(--accent)] font-bold text-white hover:bg-[var(--accent-strong)]"
                         : "border-transparent font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white hover:underline hover:underline-offset-8")
                     }
                   >
@@ -6532,7 +6549,7 @@ function GarageApp({
                   className={
                     "flex min-h-[3.5rem] flex-col items-center justify-center gap-0.5 border-t-[3px] py-1.5 " +
                     (tab === t.key
-                      ? "border-[var(--accent)] bg-white/10 font-bold text-white active:bg-white/20"
+                      ? "border-white bg-[var(--accent)] font-bold text-white active:bg-[var(--accent-strong)]"
                       : "border-transparent font-semibold text-[var(--on-panel-dim)] hover:bg-white/10 hover:text-white active:bg-white/20")
                   }
                 >

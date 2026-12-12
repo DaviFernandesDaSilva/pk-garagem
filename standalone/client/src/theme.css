@@ -41,9 +41,9 @@
 */
 :root {
   color-scheme: light;
-  --bg: #ffffff;
+  --bg: #ece9e2;
   --surface: #ffffff;
-  --surface-2: #f4f4f5;
+  --surface-2: #f4f1ea;
   --panel: #111111;
   --panel-2: #262626;
   --on-panel: #ffffff;
@@ -52,14 +52,19 @@
   --dim: #3f3f46;
   --border: #767676;
   --border-strong: #111111;
-  --row-alt: #f4f4f5;
-  --row-hover: #e4e4e7;
+  --row-alt: #f7f4ee;
+  --row-hover: #ede8dd;
   --accent: #b91c1c;
   --accent-strong: #991b1b;
   --on-accent: #ffffff;
   --green: #166534;
+  --green-bg: #dcfce7;
   --red: #b91c1c;
-  --radius: 3px;
+  --red-bg: #fee2e2;
+  --amber: #92400e;
+  --amber-bg: #fef3c7;
+  --radius: 4px;
+  --shadow-hard: 4px 4px 0 #111111;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface-2);
   --space-muted: var(--dim);
@@ -72,9 +77,9 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: light;
-    --bg: #ffffff;
+    --bg: #ece9e2;
     --surface: #ffffff;
-    --surface-2: #f4f4f5;
+    --surface-2: #f4f1ea;
     --panel: #111111;
     --panel-2: #262626;
     --on-panel: #ffffff;
@@ -83,13 +88,17 @@
     --dim: #3f3f46;
     --border: #767676;
     --border-strong: #111111;
-    --row-alt: #f4f4f5;
-    --row-hover: #e4e4e7;
+    --row-alt: #f7f4ee;
+    --row-hover: #ede8dd;
     --accent: #b91c1c;
     --accent-strong: #991b1b;
     --on-accent: #ffffff;
     --green: #166534;
+    --green-bg: #dcfce7;
     --red: #b91c1c;
+    --red-bg: #fee2e2;
+    --amber: #92400e;
+    --amber-bg: #fef3c7;
   }
 }
 
@@ -111,7 +120,7 @@
 /* Alvos de toque em tamanho normal de sistema (40px), legíveis sem parecer ampliado. */
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
-    min-height: 2.5rem;
+    min-height: 3rem;
   }
   input, select, textarea {
     font-size: 16px;
@@ -123,7 +132,7 @@
     scroll-margin-bottom: 10rem;
   }
   body {
-    background: #ffffff;
+    background: var(--bg);
   }
   :focus-visible {
     outline: 3px solid var(--accent);
@@ -237,4 +246,49 @@ summary:active {
       #141619 30px,
       #3a3e45 32px
     );
+}
+
+/*
+  Linguagem DESIGN.md (branch teste/design-md): "bancada da oficina".
+  Cartões brancos com borda forte e sombra dura deslocada (caixa de
+  ferramenta), status como luz de painel, placa com cara de placa.
+  Profundidade vem de borda + bloco de cor, nunca de sombra fofa.
+*/
+.pk-card {
+  border: 2px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-hard);
+}
+.pk-plate {
+  display: inline-flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 2px solid var(--border-strong);
+  border-radius: 4px;
+  background: #ffffff;
+  color: #111111;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  vertical-align: middle;
+}
+.pk-plate::before {
+  content: "BRASIL";
+  background: #2456a6;
+  color: #ffffff;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  text-align: center;
+  padding: 1px 0 1px 0.35em;
+}
+.pk-plate > span {
+  padding: 1px 8px 2px;
+  font-variant-numeric: tabular-nums;
+}
+.pk-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px rgb(17 17 17 / 0.15), 0 0 8px currentColor;
 }
