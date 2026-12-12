@@ -178,3 +178,23 @@ summary:active {
   box-shadow: inset 0 0 0 100vmax rgb(17 17 17 / 0.16);
   transform: translateY(1px);
 }
+
+/* Barrinha da tela de carregamento inicial (SplashLoading): desliza em
+   loop, sem porcentagem. Quem prefere menos movimento vê a barra cheia. */
+@keyframes pk-loading-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+.pk-loading-bar {
+  animation: pk-loading-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-loading-bar {
+    animation: none;
+    width: 100%;
+  }
+}

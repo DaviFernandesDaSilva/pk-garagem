@@ -485,6 +485,34 @@ function Loading() {
   );
 }
 
+// Tela de carregamento inicial: logo no meio da tela com barrinha de
+// progresso embaixo (indeterminada, sem porcentagem inventada). Só no
+// portão de acesso; os loadings internos continuam discretos (Loading).
+function SplashLoading() {
+  return (
+    <div
+      className="flex min-h-[100dvh] flex-col items-center justify-center bg-black px-6"
+      role="status"
+      aria-label="Carregando"
+    >
+      <img
+        src={logoPk}
+        alt="Logo PK Auto Center"
+        className="w-44 max-w-[60vw] sm:w-52"
+      />
+      <div
+        className="mt-6 h-1 w-44 max-w-[60vw] overflow-hidden bg-white/15 sm:w-52"
+        aria-hidden="true"
+      >
+        <div className="pk-loading-bar h-full w-1/3 bg-[var(--accent)]" />
+      </div>
+      <p className="mt-4 text-sm font-semibold tracking-wide text-white/70">
+        Carregando…
+      </p>
+    </div>
+  );
+}
+
 function LoadError({ message }: { message: string }) {
   return (
     <div className="py-6">
@@ -6126,17 +6154,13 @@ export function App() {
   return (
     <div className="min-h-screen bg-[var(--bg)] font-sans">
       {access.isPending ? (
-        <div className="pt-safe">
-          <Loading />
-        </div>
+        <SplashLoading />
       ) : !hasUsers ? (
         <SetupScreen onDone={handleDone} />
       ) : !token ? (
         <LoginScreen onDone={handleDone} />
       ) : me.isPending || me.error || !me.data ? (
-        <div className="pt-safe">
-          <Loading />
-        </div>
+        <SplashLoading />
       ) : (
         <GarageApp user={me.data.user} onLogout={handleLogout} />
       )}
