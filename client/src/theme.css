@@ -194,34 +194,28 @@ summary:active {
 
 /*
   Cara de garagem automotiva (branch de teste interface-oficina):
-  - .pk-asphalt: faixa de asfalto do cabeçalho — preto com grão sutil
-    (pontinhos em duas escalas) e vinheta leve, CSS puro sem imagem.
-  - .pk-road-line: linha vermelha de pista com tracejado branco discreto
-    no meio, como marcação de asfalto.
+  - .pk-asphalt: faixa de asfalto do cabeçalho — preto/cinza-escuro
+    bem discreto, grão quase imperceptível, sem nenhum tom vermelho
+    no fundo (feedback do Davi no preview: vermelho só na linha).
+  - .pk-road-line: linha vermelha fina e limpa, sem tracejado — é o
+    único vermelho da faixa.
   - .pk-garage-door: porta de enrolar das telas de acesso — ripas
     horizontais com sombra entre elas, emenda vertical central e
     escurecimento nas bordas. O formulário vai num cartão branco por
     cima, então a leitura não depende do fundo.
 */
 .pk-asphalt {
-  background-color: #101012;
+  background-color: #111113;
   background-image:
-    radial-gradient(rgb(255 255 255 / 0.055) 1px, transparent 1.4px),
-    radial-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1.4px),
-    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 45%, rgb(0 0 0 / 0.45));
+    radial-gradient(rgb(255 255 255 / 0.03) 1px, transparent 1.4px),
+    radial-gradient(rgb(255 255 255 / 0.02) 1px, transparent 1.4px),
+    linear-gradient(180deg, rgb(255 255 255 / 0.03), transparent 45%, rgb(0 0 0 / 0.35));
   background-size: 9px 9px, 15px 15px, 100% 100%;
   background-position: 0 0, 4px 7px, 0 0;
 }
 .pk-road-line {
-  height: 6px;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgb(255 255 255 / 0.85) 0 26px,
-      transparent 26px 52px
-    )
-      center / 100% 2px no-repeat,
-    var(--accent);
+  height: 3px;
+  background: var(--accent);
 }
 .pk-garage-door {
   background-color: #232529;
