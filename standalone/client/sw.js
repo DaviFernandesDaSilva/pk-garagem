@@ -12,7 +12,7 @@
 //   manifest): cache primeiro, porque o nome com hash muda a cada versão.
 // - Qualquer outra coisa (API, blobs, outros domínios): só rede.
 
-const CACHE = "pk-garagem-v3";
+const CACHE = "pk-garagem-v4";
 const APP_SHELL = [
   "./",
   "./index.html",

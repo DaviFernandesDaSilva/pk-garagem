@@ -374,7 +374,7 @@ function vibrateSuccess() {
 /** Atraso da entrada em cascata das listas, com teto pra lista longa
  *  não demorar: a 11ª linha em diante entra junto. */
 function cascadeDelay(index: number): React.CSSProperties {
-  return { animationDelay: `${Math.min(index, 10) * 30}ms` };
+  return { animationDelay: `${Math.min(index, 10) * 45}ms` };
 }
 
 /** Check que se desenha, pro aviso de "salvou". */
@@ -421,7 +421,7 @@ function CountUpBrl({ cents }: { cents: number }) {
     }
     let raf = 0;
     const start = performance.now();
-    const duration = 600;
+    const duration = 850;
     const tick = (now: number) => {
       const p = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - p, 3);
@@ -6610,7 +6610,7 @@ function GarageApp({
                 {/* Destaque da aba ativa deslizando até ela. */}
                 <span
                   aria-hidden="true"
-                  className="absolute inset-y-0 left-0 w-1/5 border-b-[3px] border-[var(--accent)] bg-white/10 transition-transform duration-250 ease-out"
+                  className="absolute inset-y-0 left-0 w-1/5 border-b-[3px] border-[var(--accent)] bg-white/10 transition-transform duration-350 ease-out"
                   style={{
                     transform: `translateX(${tabs.findIndex((t) => t.key === tab) * 100}%)`,
                   }}
@@ -6683,7 +6683,7 @@ function GarageApp({
               {/* Destaque da aba ativa deslizando até ela. */}
               <span
                 aria-hidden="true"
-                className="absolute inset-y-0 left-0 w-1/5 border-t-[3px] border-[var(--accent)] bg-white/10 transition-transform duration-250 ease-out"
+                className="absolute inset-y-0 left-0 w-1/5 border-t-[3px] border-[var(--accent)] bg-white/10 transition-transform duration-350 ease-out"
                 style={{
                   transform: `translateX(${tabs.findIndex((t) => t.key === tab) * 100}%)`,
                 }}
@@ -6804,7 +6804,7 @@ export function App() {
   useEffect(() => {
     if (door === "closed" && me.data) {
       setDoor("opening");
-      const timer = window.setTimeout(() => setDoor(null), 700);
+      const timer = window.setTimeout(() => setDoor(null), 800);
       return () => window.clearTimeout(timer);
     }
     if (door && me.error) setDoor(null);
