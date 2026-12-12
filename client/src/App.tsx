@@ -4823,10 +4823,6 @@ function LoginScreen({
           </form>
         ) : null}
 
-        <p className="mt-8 border-t-2 border-[var(--border)] pt-4 text-center text-base text-[var(--dim)]">
-          Só os administradores (Kerginaldo e Davi) trocam senhas. Se você
-          esqueceu a sua senha, fale com um deles.
-        </p>
         </div>
       </div>
     </div>
