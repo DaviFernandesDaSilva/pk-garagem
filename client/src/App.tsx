@@ -1080,6 +1080,145 @@ function emptyLabor(): DraftLabor {
   return { key: draftKey, description: "", priceText: "" };
 }
 
+// ---------- Rascunho automático da nova ordem ----------
+// Enquanto a pessoa preenche uma ordem nova, o formulário é salvo no
+// aparelho (localStorage), por usuário logado. Se fechar o app no meio
+// do lançamento, ao abrir "Nova ordem" de novo aparece o aviso pra
+// continuar ou descartar. Salvar a ordem (ou descartar) apaga o
+// rascunho. Edição de ordem existente fica de fora de propósito: lá o
+// dado já está no servidor e um rascunho velho poderia sobrescrever
+// alteração mais nova de outro aparelho.
+
+type OrderDraft = {
+  v: 1;
+  savedAt: number;
+  clientId: number | "";
+  vehicleId: number | null;
+  date: string;
+  status: Status;
+  items: Omit<DraftItem, "key">[];
+  laborItems: Omit<DraftLabor, "key">[];
+  partsDiscountText: string;
+  totalDiscountText: string;
+  notes: string;
+};
+
+const ORDER_DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function orderDraftKey(userId: number): string {
+  return `pk-garagem:rascunho-nova-ordem:v1:${userId}`;
+}
+
+/** Só conta como rascunho se tiver conteúdo de verdade — formulário
+ *  vazio/padrão (só a data de hoje, situação aberta, linhas em branco)
+ *  não gera aviso nem fica salvo. */
+function orderDraftHasContent(
+  d: Omit<OrderDraft, "v" | "savedAt">,
+): boolean {
+  if (d.clientId !== "" || d.vehicleId != null) return true;
+  if (d.status !== "aberta") return true;
+  if (d.partsDiscountText.trim() || d.totalDiscountText.trim()) return true;
+  if (d.notes.trim()) return true;
+  if (
+    d.items.some(
+      (it) =>
+        it.description.trim() ||
+        it.priceText.trim() ||
+        (it.qty.trim() !== "" && it.qty.trim() !== "1") ||
+        it.providedByClient,
+    )
+  )
+    return true;
+  return d.laborItems.some(
+    (it) => it.description.trim() || it.priceText.trim(),
+  );
+}
+
+function loadOrderDraft(userId: number): OrderDraft | null {
+  try {
+    const raw = window.localStorage.getItem(orderDraftKey(userId));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    const d = parsed as Partial<OrderDraft> | null;
+    const valid =
+      d != null &&
+      typeof d === "object" &&
+      d.v === 1 &&
+      typeof d.savedAt === "number" &&
+      Number.isFinite(d.savedAt) &&
+      (typeof d.clientId === "number" || d.clientId === "") &&
+      (typeof d.vehicleId === "number" || d.vehicleId === null) &&
+      typeof d.date === "string" &&
+      (d.status === "aberta" ||
+        d.status === "concluida" ||
+        d.status === "cancelada") &&
+      Array.isArray(d.items) &&
+      d.items.length <= 200 &&
+      d.items.every(
+        (it) =>
+          it != null &&
+          typeof it.description === "string" &&
+          typeof it.qty === "string" &&
+          typeof it.priceText === "string" &&
+          typeof it.providedByClient === "boolean",
+      ) &&
+      Array.isArray(d.laborItems) &&
+      d.laborItems.length <= 200 &&
+      d.laborItems.every(
+        (it) =>
+          it != null &&
+          typeof it.description === "string" &&
+          typeof it.priceText === "string",
+      ) &&
+      typeof d.partsDiscountText === "string" &&
+      typeof d.totalDiscountText === "string" &&
+      typeof d.notes === "string";
+    if (
+      !valid ||
+      Date.now() - (d as OrderDraft).savedAt > ORDER_DRAFT_MAX_AGE_MS ||
+      !orderDraftHasContent(d as OrderDraft)
+    ) {
+      // Corrompido, de formato antigo, vencido ou vazio: descarta em
+      // silêncio, sem quebrar a tela.
+      clearOrderDraft(userId);
+      return null;
+    }
+    return d as OrderDraft;
+  } catch {
+    return null;
+  }
+}
+
+function storeOrderDraft(userId: number, draft: OrderDraft): void {
+  try {
+    window.localStorage.setItem(orderDraftKey(userId), JSON.stringify(draft));
+  } catch {
+    // Sem espaço/permissão no aparelho: o formulário segue normal, só
+    // não tem rascunho.
+  }
+}
+
+function clearOrderDraft(userId: number): void {
+  try {
+    window.localStorage.removeItem(orderDraftKey(userId));
+  } catch {
+    // idem
+  }
+}
+
+function fmtDraftWhen(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${fmtDate(todayStrOf(d))} às ${hh}:${mm}`;
+}
+
+function todayStrOf(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 const cellInputCls =
   "w-full min-h-[2.5rem] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-base text-[var(--text)] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
 
@@ -1101,7 +1240,7 @@ function OrderFormScreen({
   onNewVehicle: (clientId: number) => void;
 }) {
   const queryClient = useQueryClient();
-  const { can } = useAccess();
+  const { can, user } = useAccess();
   const clients = useQuery({
     queryKey: ["clients"],
     queryFn: () => api.listClients({}),
@@ -1136,6 +1275,17 @@ function OrderFormScreen({
     | null
   >(null);
   const seeded = useRef(false);
+  // Rascunho automático (só nova ordem): se já existe um salvo neste
+  // aparelho pra este usuário, ele fica esperando a escolha da pessoa
+  // (continuar/descartar) e o salvamento automático NÃO roda por cima
+  // dele enquanto isso.
+  const [foundDraft, setFoundDraft] = useState<OrderDraft | null>(() =>
+    orderId == null ? loadOrderDraft(user.id) : null,
+  );
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  // Depois de salvar a ordem ou descartar, nenhum salvamento tardio
+  // (debounce/pagehide) pode ressuscitar o rascunho.
+  const draftDoneRef = useRef(false);
 
   // Abre sempre do topo: sem isso a tela pode montar já rolada (posição
   // herdada da tela anterior) e o campo de data fica cortado atrás do
@@ -1193,6 +1343,102 @@ function OrderFormScreen({
     }
   }, [existing.data, orderId]);
 
+  // ----- Rascunho automático: salva enquanto preenche (nova ordem) -----
+  const draftSnapshot: Omit<OrderDraft, "v" | "savedAt"> = {
+    clientId,
+    vehicleId,
+    date,
+    status,
+    items: items.map(({ key: _key, ...rest }) => rest),
+    laborItems: laborItems.map(({ key: _key, ...rest }) => rest),
+    partsDiscountText,
+    totalDiscountText,
+    notes,
+  };
+  const draftSnapshotRef = useRef(draftSnapshot);
+  draftSnapshotRef.current = draftSnapshot;
+  const foundDraftRef = useRef(foundDraft);
+  foundDraftRef.current = foundDraft;
+  // Último conteúdo já gravado: sem isso, o setDraftSavedAt dispararia
+  // o efeito de novo e ele salvaria em loop a cada 600ms.
+  const lastDraftJsonRef = useRef("");
+
+  useEffect(() => {
+    if (orderId != null || foundDraft != null || draftDoneRef.current) return;
+    const t = window.setTimeout(() => {
+      if (draftDoneRef.current || foundDraftRef.current != null) return;
+      const snap = draftSnapshotRef.current;
+      if (!orderDraftHasContent(snap)) {
+        lastDraftJsonRef.current = "";
+        clearOrderDraft(user.id);
+        setDraftSavedAt(null);
+        return;
+      }
+      const json = JSON.stringify(snap);
+      if (json === lastDraftJsonRef.current) return;
+      lastDraftJsonRef.current = json;
+      const savedAt = Date.now();
+      storeOrderDraft(user.id, { v: 1, savedAt, ...snap });
+      setDraftSavedAt(savedAt);
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [orderId, foundDraft, user.id, draftSnapshot]);
+
+  // Fechar o app/aba logo depois de digitar não pode perder o último
+  // pedaço que ainda estava no debounce: salva na hora ao esconder.
+  useEffect(() => {
+    if (orderId != null) return;
+    function flushDraft() {
+      if (draftDoneRef.current || foundDraftRef.current != null) return;
+      const snap = draftSnapshotRef.current;
+      if (!orderDraftHasContent(snap)) return;
+      lastDraftJsonRef.current = JSON.stringify(snap);
+      storeOrderDraft(user.id, { v: 1, savedAt: Date.now(), ...snap });
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") flushDraft();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flushDraft);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flushDraft);
+    };
+  }, [orderId, user.id]);
+
+  function continueDraft() {
+    const d = foundDraft;
+    if (!d) return;
+    setFoundDraft(null);
+    setClientId(d.clientId);
+    setVehicleId(d.vehicleId);
+    setDate(d.date);
+    setStatus(d.status);
+    setPartsDiscountText(d.partsDiscountText);
+    setTotalDiscountText(d.totalDiscountText);
+    setNotes(d.notes);
+    const restoredItems =
+      d.items.length > 0
+        ? d.items.map((it) => ({ ...it, key: (draftKey += 1) }))
+        : [emptyItem()];
+    const restoredLabor =
+      d.laborItems.length > 0
+        ? d.laborItems.map((it) => ({ ...it, key: (draftKey += 1) }))
+        : [emptyLabor()];
+    setItems(restoredItems);
+    setLaborItems(restoredLabor);
+    // Linhas restauradas abertas no celular, pra pessoa ver onde parou.
+    setOpenItems(new Set(restoredItems.map((i) => i.key)));
+    setOpenLabor(new Set(restoredLabor.map((i) => i.key)));
+    setDraftSavedAt(d.savedAt);
+  }
+
+  function discardDraft() {
+    clearOrderDraft(user.id);
+    setFoundDraft(null);
+    setDraftSavedAt(null);
+  }
+
   const vehicles = useQuery({
     queryKey: ["vehicles", clientId],
     queryFn: () =>
@@ -1204,6 +1450,10 @@ function OrderFormScreen({
     mutationFn: async (payload: Parameters<typeof api.saveOrder>[0]) =>
       api.saveOrder(payload),
     onSuccess: (res) => {
+      if (orderId == null) {
+        draftDoneRef.current = true;
+        clearOrderDraft(user.id);
+      }
       void queryClient.invalidateQueries();
       onSaved(res.id);
     },
@@ -1489,6 +1739,34 @@ function OrderFormScreen({
           segura do aparelho) não pode cobrir o último campo — era o
           valor da mão de obra ficando escondido atrás dela. */}
       <div className="mx-auto max-w-6xl space-y-4 px-4 pt-4 pb-52 sm:pb-32">
+        {foundDraft ? (
+          <div
+            role="status"
+            className="border-2 border-[var(--accent-strong)] bg-[var(--surface)] p-3"
+          >
+            <p className="text-base font-bold text-[var(--text)]">
+              Rascunho encontrado de {fmtDraftWhen(foundDraft.savedAt)}
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-[var(--dim)]">
+              Você começou uma ordem neste aparelho e não salvou. Quer
+              continuar de onde parou?
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={continueDraft} className={primaryBtn}>
+                Continuar rascunho
+              </button>
+              <button type="button" onClick={discardDraft} className={ghostBtn}>
+                Descartar
+              </button>
+            </div>
+          </div>
+        ) : orderId == null && draftSavedAt != null ? (
+          <p className="text-sm font-semibold text-[var(--dim)]" role="status">
+            Rascunho salvo neste aparelho às{" "}
+            {fmtDraftWhen(draftSavedAt).split(" às ")[1]} — pode fechar e
+            continuar depois.
+          </p>
+        ) : null}
         <section aria-label="Dados da ordem">
           <SectionBar title="Dados da ordem" />
           <div className={panelCls + " border-t-0 p-3"}>
