@@ -12,7 +12,7 @@
 //   manifest): cache primeiro, porque o nome com hash muda a cada versão.
 // - Qualquer outra coisa (API, blobs, outros domínios): só rede.
 
-const CACHE = "pk-garagem-v5";
+const CACHE = "pk-garagem-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -51,10 +51,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Dados do sistema: sempre rede, nunca cache.
+  // Dados do sistema e script do Vercel Analytics: sempre rede,
+  // nunca cache (analytics cacheado quebraria a contagem/offline).
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/blobs/") ||
+    url.pathname.startsWith("/_vercel/") ||
     url.pathname === "/manifest.webmanifest"
   ) {
     return;
