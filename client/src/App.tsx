@@ -95,6 +95,8 @@ setFailureNoticeText((_error, message) => {
 
 const FIELDS = actionFields<typeof Actions>();
 
+const DEFAULT_APP_NAME = "PK Auto Center";
+
 type Client = ApiResponse<typeof api, "listClients">["clients"][number];
 type Vehicle = ApiResponse<typeof api, "listVehicles">["vehicles"][number];
 type Order = ApiResponse<typeof api, "listOrders">["orders"][number];
@@ -613,7 +615,7 @@ function Loading() {
 // Tela de carregamento inicial: logo no meio da tela com barrinha de
 // progresso embaixo (indeterminada, sem porcentagem inventada). Só no
 // portão de acesso; os loadings internos continuam discretos (Loading).
-function SplashLoading() {
+function SplashLoading({ appName = DEFAULT_APP_NAME }: { appName?: string }) {
   return (
     <div
       className="flex min-h-[100dvh] flex-col items-center justify-center bg-black px-6"
@@ -622,7 +624,7 @@ function SplashLoading() {
     >
       <img
         src={logoPk}
-        alt="Logo PK Auto Center"
+        alt={`Logo ${appName}`}
         className="w-44 max-w-[60vw] sm:w-52"
       />
       {/* Conta-giros: segmentos acendendo em sequência até o vermelho. */}
@@ -662,7 +664,13 @@ function SplashLoading() {
 // aparelho — mesmo abrindo pelo navegador — o convite nem aparece.
 // Fechar no X esconde por 24 horas; instalar esconde pra sempre neste
 // aparelho.
-function InstallAppBanner({ className = "" }: { className?: string }) {
+function InstallAppBanner({
+  className = "",
+  appName = DEFAULT_APP_NAME,
+}: {
+  className?: string;
+  appName?: string;
+}) {
   const [visible, setVisible] = useState(false);
   const [canPrompt, setCanPrompt] = useState(false);
   const [ios, setIos] = useState(false);
@@ -748,7 +756,7 @@ function InstallAppBanner({ className = "" }: { className?: string }) {
         className
       }
       role="region"
-      aria-label="Instalar o aplicativo da PK Garagem"
+      aria-label={`Instalar o aplicativo da ${appName}`}
     >
       <img
         src={logoPk}
@@ -758,7 +766,7 @@ function InstallAppBanner({ className = "" }: { className?: string }) {
       />
       <div className="min-w-0 flex-1 pr-6">
         <p className="text-base leading-snug font-bold">
-          Instale o aplicativo da PK Garagem
+          Instale o aplicativo da {appName}
         </p>
         <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
           Fica na tela inicial do celular, igual a um aplicativo.
@@ -2985,7 +2993,7 @@ function OrderViewScreen({
                   />
                 ) : null}
                 <p className="text-3xl font-bold italic sm:text-4xl">
-                  {(settings?.shopName ?? "PK Garagem").toUpperCase()}
+                  {(settings?.shopName?.trim() || DEFAULT_APP_NAME).toUpperCase()}
                 </p>
                 <p className="mt-1 text-sm font-bold italic">
                   {[settings?.ownerName, settings?.phone]
@@ -3181,7 +3189,7 @@ function OrderViewScreen({
                 </div>
                 <div>
                   <div className="border-t border-neutral-500 pt-1.5">
-                    {(settings?.shopName ?? "PK Garagem").toUpperCase()}
+                    {(settings?.shopName?.trim() || DEFAULT_APP_NAME).toUpperCase()}
                   </div>
                 </div>
               </div>
@@ -4634,17 +4642,23 @@ function ReportsScreen({
  * Placa da oficina nas telas de acesso: logo grande como letreiro sobre a
  * porta de enrolar (fundo da tela), faixa vermelha embaixo.
  */
-function BrandBand({ subtitle }: { subtitle: string }) {
+function BrandBand({
+  subtitle,
+  appName = DEFAULT_APP_NAME,
+}: {
+  subtitle: string;
+  appName?: string;
+}) {
   return (
     <div className="pt-safe">
       <div className="mx-auto flex w-full max-w-lg flex-col items-center px-4 pt-8 pb-5 text-center">
         <img
           src={logoPk}
-          alt="Logo PK Auto Center"
+          alt={`Logo ${appName}`}
           className="h-28 w-28 object-contain drop-shadow-[0_6px_16px_rgb(0_0_0/0.65)] sm:h-32 sm:w-32"
         />
         <p className="font-condensed mt-3 text-4xl leading-none font-bold tracking-wider text-white uppercase [text-shadow:0_2px_8px_rgb(0_0_0/0.8)]">
-          PK Garagem
+          {appName}
         </p>
         <p className="mt-1.5 text-sm font-semibold tracking-wide text-white/85 uppercase [text-shadow:0_1px_6px_rgb(0_0_0/0.9)]">
           {subtitle}
@@ -4655,7 +4669,13 @@ function BrandBand({ subtitle }: { subtitle: string }) {
   );
 }
 
-function SetupScreen({ onDone }: { onDone: (token: string) => void }) {
+function SetupScreen({
+  onDone,
+  appName = DEFAULT_APP_NAME,
+}: {
+  onDone: (token: string) => void;
+  appName?: string;
+}) {
   const [rows, setRows] = useState<
     { name: string; password: string; admin: boolean }[]
   >([
@@ -4712,10 +4732,10 @@ function SetupScreen({ onDone }: { onDone: (token: string) => void }) {
 
   return (
     <div className="pk-garage-door min-h-screen">
-      <BrandBand subtitle="Sistema de ordens de serviço" />
+      <BrandBand subtitle="Sistema de ordens de serviço" appName={appName} />
       <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-10">
         <div className="border-2 border-[var(--border-strong)] bg-white p-4 shadow-[0_18px_40px_rgb(0_0_0/0.55)] sm:p-5">
-        <InstallAppBanner className="mb-5" />
+        <InstallAppBanner className="mb-5" appName={appName} />
         <h1 className="font-condensed text-2xl font-bold tracking-wider uppercase">
           Primeiro acesso
         </h1>
@@ -4823,7 +4843,13 @@ function SetupScreen({ onDone }: { onDone: (token: string) => void }) {
   );
 }
 
-function LoginScreen({ onDone }: { onDone: (token: string) => void }) {
+function LoginScreen({
+  onDone,
+  appName = DEFAULT_APP_NAME,
+}: {
+  onDone: (token: string) => void;
+  appName?: string;
+}) {
   const [userId, setUserId] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -4842,10 +4868,10 @@ function LoginScreen({ onDone }: { onDone: (token: string) => void }) {
 
   return (
     <div className="pk-garage-door min-h-screen">
-      <BrandBand subtitle="Sistema de ordens de serviço" />
+      <BrandBand subtitle="Sistema de ordens de serviço" appName={appName} />
       <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-10">
         <div className="border-2 border-[var(--border-strong)] bg-white p-4 shadow-[0_18px_40px_rgb(0_0_0/0.55)] sm:p-5">
-        <InstallAppBanner className="mb-5" />
+        <InstallAppBanner className="mb-5" appName={appName} />
         <h1 className="font-condensed text-2xl font-bold tracking-wider uppercase">
           Entrar no sistema
         </h1>
@@ -6256,6 +6282,10 @@ function SettingsScreen({ onBack }: { onBack: () => void }) {
                     onChange={(e) => set({ shopName: e.target.value })}
                   />
                 </Field>
+                <p className="-mt-2 text-sm text-[var(--dim)]">
+                    Este nome também é o nome do aplicativo: aparece no
+                    cabeçalho, no login, no título da aba e no ícone instalado.
+                  </p>
                 <Field label="Responsável">
                   <input
                     {...FIELDS.saveSettings.ownerName}
@@ -6419,7 +6449,12 @@ function GarageApp({
     queryKey: ["settings"],
     queryFn: () => api.getSettings({}),
   });
-  const shopName = settingsQuery.data?.settings.shopName ?? "PK Garagem";
+  const shopName =
+    settingsQuery.data?.settings.shopName?.trim() || DEFAULT_APP_NAME;
+
+  useEffect(() => {
+    document.title = shopName;
+  }, [shopName]);
   const headerLogo = settingsQuery.data?.settings.logoUrl || logoPk;
 
   const tabs: { key: Tab; label: string; shortLabel: string; icon: React.ReactNode }[] = [
@@ -6637,7 +6672,7 @@ function GarageApp({
           </header>
 
           <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-28 sm:px-5 md:pb-12">
-            <InstallAppBanner className="mb-4" />
+            <InstallAppBanner className="mb-4" appName={shopName} />
             <div key={tab} className="pk-screen-in">
             {tab === "inicio" ? (
               <HomeScreen
@@ -6777,6 +6812,11 @@ export function App() {
     queryFn: () => api.getAccessState({}),
   });
   const hasUsers = access.data?.hasUsers ?? false;
+  const appName = access.data?.appName?.trim() || DEFAULT_APP_NAME;
+
+  useEffect(() => {
+    document.title = appName;
+  }, [appName]);
 
   const me = useQuery({
     queryKey: ["me", token],
@@ -6821,13 +6861,13 @@ export function App() {
   return (
     <div className="min-h-screen bg-[var(--bg)] font-sans">
       {access.isPending ? (
-        <SplashLoading />
+        <SplashLoading appName={appName} />
       ) : !hasUsers ? (
-        <SetupScreen onDone={handleDone} />
+        <SetupScreen onDone={handleDone} appName={appName} />
       ) : !token ? (
-        <LoginScreen onDone={handleDone} />
+        <LoginScreen onDone={handleDone} appName={appName} />
       ) : me.isPending || me.error || !me.data ? (
-        <SplashLoading />
+        <SplashLoading appName={appName} />
       ) : (
         <GarageApp user={me.data.user} onLogout={handleLogout} />
       )}
@@ -6845,7 +6885,7 @@ export function App() {
             className="h-28 w-28 object-contain drop-shadow-[0_6px_16px_rgb(0_0_0/0.65)] sm:h-32 sm:w-32"
           />
           <p className="font-condensed mt-3 text-4xl leading-none font-bold tracking-wider text-white uppercase [text-shadow:0_2px_8px_rgb(0_0_0/0.8)]">
-            PK Garagem
+            {appName}
           </p>
           <div className="pk-road-line absolute right-0 bottom-0 left-0" />
         </div>

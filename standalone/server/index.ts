@@ -1,4 +1,4 @@
-// Servidor standalone do PK Garagem (Bun).
+// Servidor standalone do PK Auto Center (Bun).
 //
 // - Serve o front compilado (`client/dist/`) e a API em `/api/<ação>`.
 // - Banco SQLite local (`./data/pk-garagem.db`) ou Turso via .env.
@@ -108,7 +108,11 @@ const server = Bun.serve({
     const url = new URL(req.url);
 
     // API, blobs e health: mesmo handler da função serverless da Vercel.
-    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/blobs/")) {
+    if (
+      url.pathname.startsWith("/api/") ||
+      url.pathname.startsWith("/blobs/") ||
+      url.pathname === "/manifest.webmanifest"
+    ) {
       return handleHttpRequest(req);
     }
 

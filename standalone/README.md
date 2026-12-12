@@ -1,6 +1,6 @@
-# PK Garagem — versão standalone
+# PK Auto Center — versão standalone
 
-Sistema web da **PK Garagem** (oficina em Russas – CE): clientes, veículos,
+Sistema web da **PK Auto Center** (oficina em Russas – CE): clientes, veículos,
 ordens de serviço com PDF, relatórios e backups. Esta é a versão **standalone**,
 que roda fora do Muse num PC comum, com **Bun + TypeScript + React**.
 
@@ -150,7 +150,7 @@ fica guardada no próprio banco (tabela `blob_store`), pelo mesmo motivo.
 client/                  Front React (App.tsx, api.ts, pdf.ts, tema, fontes)
   src/assets/fonts/      Barlow auto-hospedada (16 arquivos .woff2)
   icon-*.png             Ícones do PWA
-  manifest.webmanifest   Nome PK Garagem, tema preto/vermelho
+  manifest.webmanifest   Nome do app (dinâmico, das Configurações), tema preto/vermelho
 server/
   index.ts               Servidor Bun: estático + API /api/<ação> + agendador
   src/actions.ts         Todas as ações (login, CRUD, relatórios, backup)

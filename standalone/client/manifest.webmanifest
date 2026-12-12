@@ -1,6 +1,6 @@
 {
   "background_color": "#111111",
-  "description": "Sistema de ordens de serviço da PK Garagem — clientes, veículos, ordens, PDF e relatórios.",
+  "description": "Sistema de ordens de serviço da PK Auto Center — clientes, veículos, ordens, PDF e relatórios.",
   "display": "standalone",
   "icons": [
     {
@@ -23,7 +23,7 @@
     }
   ],
   "lang": "pt-BR",
-  "name": "PK Garagem",
+  "name": "PK Auto Center",
   "orientation": "portrait",
   "prefer_related_applications": false,
   "related_applications": [
@@ -33,7 +33,7 @@
     }
   ],
   "scope": ".",
-  "short_name": "PK Garagem",
+  "short_name": "PK Auto Center",
   "start_url": ".",
   "theme_color": "#111111"
 }

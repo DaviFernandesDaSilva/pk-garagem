@@ -1,4 +1,4 @@
-// Actions for PK Garagem — acesso (login simples), configurações da oficina,
+// Actions for PK Auto Center — acesso (login simples), configurações da oficina,
 // clientes, veículos, ordens de serviço e relatórios.
 // Money is always integer centavos (BRL). Dates are "YYYY-MM-DD" strings in
 // the garage's local calendar (America/Sao_Paulo); the client passes its
@@ -672,7 +672,7 @@ async function buildBackupJson(
     .orderBy(asc(schema.users.id));
   const exportedAt = new Date().toISOString();
   const backup = {
-    app: "PK Garagem",
+    app: settingsRow.shopName?.trim() || "PK Auto Center",
     format: "pk-garagem-backup",
     version: 1,
     exportedAt,
@@ -858,13 +858,17 @@ export const Actions = {
   // ---------- acesso ----------
 
   getAccessState: defineAction({
-    description: "Diz se o sistema já tem usuários cadastrados (primeiro acesso) ou não.",
+    description: "Diz se o sistema já tem usuários cadastrados (primeiro acesso) ou não, e o nome do aplicativo (o nome da oficina das Configurações) pra tela de login.",
     request: z.object({}),
-    response: z.object({ hasUsers: z.boolean() }),
+    response: z.object({ hasUsers: z.boolean(), appName: z.string() }),
     async handler(ctx) {
       const db = ctx.db;
       const rows = await db.select().from(schema.users);
-      return { hasUsers: rows.length > 0 };
+      const settingsRow = await ensureSettings(db);
+      return {
+        hasUsers: rows.length > 0,
+        appName: settingsRow.shopName?.trim() || "PK Auto Center",
+      };
     },
   }),
 
@@ -2315,7 +2319,7 @@ export const Actions = {
 
   importBackup: defineAction({
     description:
-      "Restaura um backup exportado do PK Garagem: reinsere com os mesmos ids e números o que estiver faltando (clientes, veículos e ordens com peças e mão de obra) sem apagar nem sobrescrever nada do que já existe. Usuários e senhas NÃO são restaurados (o backup não guarda senhas). Só administradores.",
+      "Restaura um backup exportado deste sistema: reinsere com os mesmos ids e números o que estiver faltando (clientes, veículos e ordens com peças e mão de obra) sem apagar nem sobrescrever nada do que já existe. Usuários e senhas NÃO são restaurados (o backup não guarda senhas). Só administradores.",
     request: z.object({
       session: sessionField,
       backupJson: z.string().min(2).max(20_000_000),
@@ -2340,7 +2344,7 @@ export const Actions = {
       const parsed = backupSchema.safeParse(raw);
       if (!parsed.success) {
         throw new Error(
-          "O arquivo não é um backup válido do PK Garagem. Confira se é o arquivo exportado pelo sistema.",
+          "O arquivo não é um backup válido deste sistema. Confira se é o arquivo exportado pelo sistema.",
         );
       }
       const data = parsed.data;
