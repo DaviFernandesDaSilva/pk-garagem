@@ -25,6 +25,13 @@
   "lang": "pt-BR",
   "name": "PK Garagem",
   "orientation": "portrait",
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "manifest.webmanifest"
+    }
+  ],
   "scope": ".",
   "short_name": "PK Garagem",
   "start_url": ".",

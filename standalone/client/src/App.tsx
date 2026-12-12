@@ -66,6 +66,7 @@ shareOrderPdfFile,
 import logoPk from "./assets/logo.png";
 import {
 captureInstallPrompt,
+checkInstalledRelatedApp,
 currentInstallDetection,
 hasDeferredInstallPrompt,
 INSTALL_DISMISS_MS,
@@ -528,18 +529,25 @@ function SplashLoading() {
 // Convite de instalação do aplicativo, só no celular e só fora do app
 // instalado (detecção e dispensa em ./installPrompt). Fica em fluxo na
 // tela — login, primeiro acesso e topo das abas — nunca por cima do
-// formulário de ordem nem do menu inferior. No Android o botão dispara
-// o prompt nativo do Chrome; sem prompt (ou no iPhone) mostra o caminho
-// manual. Fechar no X esconde por 24 horas; instalar esconde pra sempre
-// neste aparelho.
+// formulário de ordem nem do menu inferior. O botão de instalar aparece
+// SEMPRE: com o prompt nativo do Chrome ele dispara a instalação; sem o
+// prompt (Chrome ainda não ofereceu, ou iPhone) ele abre a instrução
+// manual no próprio banner. Se o PWA já estiver instalado neste
+// aparelho — mesmo abrindo pelo navegador — o convite nem aparece.
+// Fechar no X esconde por 24 horas; instalar esconde pra sempre neste
+// aparelho.
 function InstallAppBanner({ className = "" }: { className?: string }) {
   const [visible, setVisible] = useState(false);
   const [canPrompt, setCanPrompt] = useState(false);
   const [ios, setIos] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
 
   useEffect(() => {
     captureInstallPrompt();
+    let cancelled = false;
+    let sequence = 0;
     const refresh = () => {
+      const mine = ++sequence;
       const detection = currentInstallDetection();
       const state = readInstallInviteState(window.localStorage);
       setIos(
@@ -549,11 +557,33 @@ function InstallAppBanner({ className = "" }: { className?: string }) {
           detection.maxTouchPoints,
         ),
       );
-      setCanPrompt(hasDeferredInstallPrompt());
-      setVisible(shouldShowInstallInvite(detection, state, Date.now()));
+      const promptReady = hasDeferredInstallPrompt();
+      setCanPrompt(promptReady);
+      if (promptReady) setShowInstructions(false);
+      if (!shouldShowInstallInvite(detection, state, Date.now())) {
+        setVisible(false);
+        return;
+      }
+      // Já instalado neste aparelho? Confere antes de mostrar pra não
+      // convidar à toa quem abre pelo navegador tendo o app instalado.
+      // Sem a API (iPhone etc.) a checagem devolve false e o convite
+      // aparece normal.
+      void checkInstalledRelatedApp().then((installed) => {
+        if (cancelled || mine !== sequence) return;
+        if (installed) {
+          writeInstallInviteState(window.localStorage, { installed: true });
+          setVisible(false);
+        } else {
+          setVisible(true);
+        }
+      });
     };
     refresh();
-    return onInstallPromptChange(refresh);
+    const off = onInstallPromptChange(refresh);
+    return () => {
+      cancelled = true;
+      off();
+    };
   }, []);
 
   if (!visible) return null;
@@ -566,6 +596,12 @@ function InstallAppBanner({ className = "" }: { className?: string }) {
   };
 
   const install = async () => {
+    if (!canPrompt) {
+      // Sem prompt nativo (Chrome ainda não ofereceu, ou iPhone): o
+      // botão abre o caminho manual no próprio banner.
+      setShowInstructions(true);
+      return;
+    }
     const outcome = await promptInstall();
     if (outcome === "accepted") {
       writeInstallInviteState(window.localStorage, { installed: true });
@@ -573,8 +609,9 @@ function InstallAppBanner({ className = "" }: { className?: string }) {
     } else if (outcome === "dismissed") {
       dismiss();
     } else {
-      // O prompt sumiu entre o toque e a chamada: volta pra instrução.
+      // O prompt sumiu entre o toque e a chamada: abre a instrução.
       setCanPrompt(false);
+      setShowInstructions(true);
     }
   };
 
@@ -597,32 +634,39 @@ function InstallAppBanner({ className = "" }: { className?: string }) {
         <p className="text-base leading-snug font-bold">
           Instale o aplicativo da PK Garagem
         </p>
-        {canPrompt ? (
-          <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
-            Fica na tela inicial do celular, igual a um aplicativo.
-          </p>
-        ) : ios ? (
-          <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
-            Toque em <strong className="text-white">Compartilhar</strong> e
-            depois em{" "}
-            <strong className="text-white">Adicionar à Tela de Início</strong>.
-          </p>
-        ) : (
-          <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
-            Toque no menu <strong className="text-white">⋮</strong> do
-            navegador e escolha{" "}
-            <strong className="text-white">Instalar aplicativo</strong>.
-          </p>
-        )}
-        {canPrompt ? (
-          <button
-            type="button"
-            onClick={() => void install()}
-            className="mt-2 inline-flex min-h-[2.75rem] items-center gap-2 bg-[var(--accent)] px-4 py-2 text-base font-bold text-white uppercase active:brightness-125"
-          >
-            <Download size={20} strokeWidth={2.5} />
-            Instalar aplicativo
-          </button>
+        <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
+          Fica na tela inicial do celular, igual a um aplicativo.
+        </p>
+        <button
+          type="button"
+          onClick={() => void install()}
+          aria-expanded={!canPrompt ? showInstructions : undefined}
+          className="mt-2 inline-flex min-h-[2.75rem] items-center gap-2 bg-[var(--accent)] px-4 py-2 text-base font-bold text-white uppercase active:brightness-125"
+        >
+          <Download size={20} strokeWidth={2.5} />
+          Instalar aplicativo
+        </button>
+        {showInstructions && !canPrompt ? (
+          ios ? (
+            <p className="mt-2 text-sm leading-snug text-[var(--on-panel-dim)]">
+              Toque em <strong className="text-white">Compartilhar</strong>{" "}
+              (o quadrado com a seta pra cima) e depois em{" "}
+              <strong className="text-white">
+                Adicionar à Tela de Início
+              </strong>
+              .
+            </p>
+          ) : (
+            <p className="mt-2 text-sm leading-snug text-[var(--on-panel-dim)]">
+              Toque no menu <strong className="text-white">⋮</strong> do
+              Chrome, no canto da tela, e escolha{" "}
+              <strong className="text-white">Instalar aplicativo</strong> (ou{" "}
+              <strong className="text-white">
+                Adicionar à tela inicial
+              </strong>
+              ).
+            </p>
+          )
         ) : null}
       </div>
       <button

@@ -170,3 +170,45 @@ export function currentInstallDetection(): InstallDetection {
     standalone,
   };
 }
+
+// ---------- já instalado neste aparelho? ----------
+
+export interface RelatedApplicationInfo {
+  platform?: string;
+  id?: string;
+  url?: string;
+}
+
+/** Algum dos apps relacionados é este PWA (platform "webapp")? */
+export function hasInstalledWebApp(
+  apps: readonly RelatedApplicationInfo[] | null | undefined,
+): boolean {
+  return !!apps?.some((app) => app.platform === "webapp");
+}
+
+interface NavigatorWithRelatedApps {
+  getInstalledRelatedApps?: () => Promise<RelatedApplicationInfo[]>;
+}
+
+/**
+ * O PWA já está instalado neste aparelho, mesmo abrindo pelo navegador?
+ * Usa navigator.getInstalledRelatedApps() (Chrome/Android), que lê o
+ * related_applications do manifest — a entrada platform "webapp"
+ * apontando pro próprio manifest. Sem a API (iPhone, Firefox, iframe da
+ * versão Muse) ou em qualquer erro, devolve false: o convite segue o
+ * fluxo normal em vez de sumir sem certeza.
+ */
+export async function checkInstalledRelatedApp(
+  nav: NavigatorWithRelatedApps | undefined =
+    typeof navigator === "undefined"
+      ? undefined
+      : (navigator as NavigatorWithRelatedApps),
+): Promise<boolean> {
+  try {
+    if (!nav?.getInstalledRelatedApps) return false;
+    const apps = await nav.getInstalledRelatedApps();
+    return hasInstalledWebApp(apps);
+  } catch {
+    return false;
+  }
+}
