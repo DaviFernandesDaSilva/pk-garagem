@@ -1,4 +1,4 @@
-// Handler HTTP compartilhado do PK Garagem (Request -> Response, APIs web).
+// Handler HTTP compartilhado do PK Auto Center (Request -> Response, APIs web).
 //
 // É o mesmo handler nos dois ambientes:
 // - PC (standalone): `server/index.ts` chama este handler dentro do
@@ -14,11 +14,16 @@
 //   dia; exige `Authorization: Bearer <CRON_SECRET>` e respeita a
 //   configuração da aba Backups (desligado/semanal não envia fora do dia).
 // - `GET  /blobs/<chave>`     — arquivos guardados (a logo da oficina).
+// - `GET  /manifest.webmanifest` — manifest do PWA gerado das settings:
+//   o nome do app é o nome da oficina das Configurações (fallback
+//   "PK Auto Center"), sem cache pra troca de nome refletir na hora.
 
+import { eq } from "drizzle-orm";
 import { Actions } from "./actions";
 import { readBlob } from "./blobs";
 import { createCtx } from "./ctx";
-import { migrate } from "./db";
+import { db, migrate } from "./db";
+import * as schema from "./schema";
 import { handleApiAction } from "./router";
 
 function jsonError(status: number, error: string): Response {
@@ -59,6 +64,47 @@ export async function handleHttpRequest(req: Request): Promise<Response> {
       );
       return jsonError(500, "Erro ao executar o backup automático.");
     }
+  }
+
+  if (url.pathname === "/manifest.webmanifest" && req.method === "GET") {
+    let appName = "PK Auto Center";
+    try {
+      await migrate();
+      const rows = await db
+        .select()
+        .from(schema.settings)
+        .where(eq(schema.settings.id, 1));
+      const saved = rows[0]?.shopName?.trim();
+      if (saved) appName = saved;
+    } catch {
+      // Sem banco acessível, o manifest sai com o nome padrão — instalar
+      // o app não pode quebrar por causa disso.
+    }
+    const manifest = {
+      background_color: "#111111",
+      description: `Sistema de ordens de serviço da ${appName} — clientes, veículos, ordens, PDF e relatórios.`,
+      display: "standalone",
+      icons: [
+        { purpose: "any", sizes: "192x192", src: "icon-192.png?v=2", type: "image/png" },
+        { purpose: "any", sizes: "512x512", src: "icon-512.png?v=2", type: "image/png" },
+        { purpose: "maskable", sizes: "512x512", src: "icon-maskable-512.png?v=2", type: "image/png" },
+      ],
+      lang: "pt-BR",
+      name: appName,
+      orientation: "portrait",
+      prefer_related_applications: false,
+      related_applications: [{ platform: "webapp", url: "manifest.webmanifest" }],
+      scope: ".",
+      short_name: appName.slice(0, 30),
+      start_url: ".",
+      theme_color: "#111111",
+    };
+    return new Response(JSON.stringify(manifest), {
+      headers: {
+        "content-type": "application/manifest+json",
+        "cache-control": "no-cache",
+      },
+    });
   }
 
   if (url.pathname.startsWith("/api/") && req.method === "POST") {

@@ -1,8 +1,8 @@
 {
-  "description": "Sistema web da PK Garagem, oficina em Russas, Ceará: clientes, carros, ordens de serviço numeradas com peças e mão de obra, PDF da ordem, relatórios da semana e do mês e login simples para a família.",
+  "description": "Sistema web da PK Auto Center, oficina em Russas, Ceará: clientes, carros, ordens de serviço numeradas com peças e mão de obra, PDF da ordem, relatórios da semana e do mês e login simples para a família.",
   "entry": "client/dist/index.html",
   "managedCronJobs": ["pk-garagem-backup-automatico"],
-  "name": "PK Garagem",
+  "name": "PK Auto Center",
   "platformVersion": 33,
   "runtime": "typescript",
   "slug": "dk-garagem"

@@ -1,4 +1,4 @@
-# PK Garagem na Vercel + Turso (PWA)
+# PK Auto Center na Vercel + Turso (PWA)
 
 Este guia coloca o sistema no ar num endereço próprio, com o banco de dados
 no **Turso** (SQLite na nuvem) e o site na **Vercel**. Depois do deploy, o
@@ -92,7 +92,7 @@ Com o site no ar (HTTPS), no celular de cada um:
 
 - **Android (Chrome):** abra o endereço → menu **⋮** → **Instalar
   aplicativo** (ou "Adicionar à tela inicial"). Confirme — o ícone
-  **PK Garagem** aparece na tela inicial e abre em tela cheia, como app.
+  **PK Auto Center** (ou o nome salvo nas Configurações) aparece na tela inicial e abre em tela cheia, como app.
 - **iPhone (Safari):** abra o endereço → botão **Compartilhar** →
   **Adicionar à Tela de Início** → **Adicionar**.
 

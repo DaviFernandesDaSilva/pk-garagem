@@ -1,7 +1,7 @@
-# PK Garagem
+# PK Auto Center
 
 Oi, eu sou o **Davi Fernandes** e construí esta plataforma para a **PK
-Garagem**, a oficina do meu pai, o Kerginaldo, aqui em Russas - CE.
+Auto Center**, a oficina do meu pai, o Kerginaldo, aqui em Russas - CE.
 
 Antes, cada ordem de serviço era feita num documento do Writer: escrever
 cliente, carro, peças e valores na mão, somar tudo e gerar o PDF para mandar
@@ -210,7 +210,7 @@ continua com a senha cadastrada no destino.
 
 É isso. Não é um sistema genérico de oficina para vender para qualquer um:
 é a ferramenta que eu fiz para o meu pai trabalhar sem depender de documento
-solto e conta feita na mão. Se um dia a PK Garagem crescer e precisar de
+solto e conta feita na mão. Se um dia a PK Auto Center crescer e precisar de
 mais, a gente evolui daqui.
 
 — Davi Fernandes

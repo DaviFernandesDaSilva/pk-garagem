@@ -146,7 +146,7 @@ export const backupSettings = sqliteTable("backup_settings", {
 
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
-  shopName: text("shop_name").notNull().default("PK Garagem"),
+  shopName: text("shop_name").notNull().default("PK Auto Center"),
   ownerName: text("owner_name").notNull().default("Kerginaldo Fernandes"),
   phone: text("phone").notNull().default("88 99245-5910"),
   address: text("address").notNull().default("Rua Subtenente Santiago, 1482"),

@@ -1,4 +1,4 @@
-// Service worker do PWA da PK Garagem.
+// Service worker do PWA da PK Auto Center.
 //
 // Objetivo: permitir instalar o sistema como aplicativo no celular e abrir
 // a tela inicial mesmo com internet instável. Os DADOS nunca ficam em cache
@@ -12,11 +12,10 @@
 //   manifest): cache primeiro, porque o nome com hash muda a cada versão.
 // - Qualquer outra coisa (API, blobs, outros domínios): só rede.
 
-const CACHE = "pk-garagem-v3";
+const CACHE = "pk-garagem-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./manifest.webmanifest?v=3",
   "./icon-192.png?v=2",
   "./icon-512.png?v=2",
   "./icon-maskable-512.png?v=2",
@@ -53,7 +52,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Dados do sistema: sempre rede, nunca cache.
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/blobs/")) {
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/blobs/") ||
+    url.pathname === "/manifest.webmanifest"
+  ) {
     return;
   }
 

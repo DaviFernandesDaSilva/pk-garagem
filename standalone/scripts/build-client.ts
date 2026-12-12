@@ -4,7 +4,8 @@
 // - o JavaScript compilado (com hash no nome, pra não ficar em cache velho)
 // - o CSS compilado (Tailwind + fonte Barlow auto-hospedada)
 // - `index.html` apontando pros arquivos gerados
-// - `manifest.webmanifest` e os ícones do PWA
+// - os ícones do PWA (o manifest é dinâmico: quem serve é o handler
+//   HTTP, com o nome salvo nas Configurações)
 //
 // Roda com `bun run build:client`. O servidor em modo dev (`bun run dev`)
 // chama `buildClient()` sozinho sempre que um arquivo de `client/` muda.
@@ -65,7 +66,6 @@ export async function buildClient(): Promise<void> {
   await writeFile(join(outdir, "index.html"), builtHtml);
 
   for (const file of [
-    "manifest.webmanifest",
     "sw.js",
     "icon-192.png",
     "icon-512.png",

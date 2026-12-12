@@ -17,7 +17,7 @@
                 },
                 {
                     "key": "Cache-Control",
-                    "value": "public, max-age=3600"
+                    "value": "no-cache"
                 }
             ],
             "source": "/manifest.webmanifest"
@@ -46,6 +46,10 @@
     "rewrites": [
         {
             "destination": "/api/index",
+            "source": "/manifest.webmanifest"
+        },
+        {
+            "destination": "/api/index",
             "source": "/api/:path*"
         },
         {
@@ -54,7 +58,7 @@
         },
         {
             "destination": "/index.html",
-            "source": "/((?!api/|blobs/).*)"
+            "source": "/((?!api/|blobs/|manifest\\.webmanifest$).*)"
         }
     ]
 }
