@@ -3,8 +3,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { captureInstallPrompt } from "./installPrompt";
 import "./fonts.css";
 import "./theme.css";
+
+// Segura o convite de instalação do Chrome desde o início, antes
+// mesmo da primeira tela montar (o banner decide se mostra).
+captureInstallPrompt();
 
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
 if (!rootEl) {

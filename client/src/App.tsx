@@ -70,6 +70,18 @@ shareOrderPdf,
 shareOrderPdfFile,
 } from "./pdf";
 import logoPk from "./assets/logo.png";
+import {
+captureInstallPrompt,
+currentInstallDetection,
+hasDeferredInstallPrompt,
+INSTALL_DISMISS_MS,
+isIosDevice,
+onInstallPromptChange,
+promptInstall,
+readInstallInviteState,
+shouldShowInstallInvite,
+writeInstallInviteState,
+} from "./installPrompt";
 
 setFailureNoticeText((_error, message) => {
   if (/failed to fetch|network|load failed/i.test(message)) {
@@ -514,6 +526,118 @@ function SplashLoading() {
       <p className="mt-4 text-sm font-semibold tracking-wide text-white/70">
         Carregando…
       </p>
+    </div>
+  );
+}
+
+// Convite de instalação do aplicativo, só no celular e só fora do app
+// instalado (detecção e dispensa em ./installPrompt). Fica em fluxo na
+// tela — login, primeiro acesso e topo das abas — nunca por cima do
+// formulário de ordem nem do menu inferior. No Android o botão dispara
+// o prompt nativo do Chrome; sem prompt (ou no iPhone) mostra o caminho
+// manual. Fechar no X esconde por 24 horas; instalar esconde pra sempre
+// neste aparelho.
+function InstallAppBanner({ className = "" }: { className?: string }) {
+  const [visible, setVisible] = useState(false);
+  const [canPrompt, setCanPrompt] = useState(false);
+  const [ios, setIos] = useState(false);
+
+  useEffect(() => {
+    captureInstallPrompt();
+    const refresh = () => {
+      const detection = currentInstallDetection();
+      const state = readInstallInviteState(window.localStorage);
+      setIos(
+        isIosDevice(
+          detection.userAgent,
+          detection.platform,
+          detection.maxTouchPoints,
+        ),
+      );
+      setCanPrompt(hasDeferredInstallPrompt());
+      setVisible(shouldShowInstallInvite(detection, state, Date.now()));
+    };
+    refresh();
+    return onInstallPromptChange(refresh);
+  }, []);
+
+  if (!visible) return null;
+
+  const dismiss = () => {
+    writeInstallInviteState(window.localStorage, {
+      dismissedUntil: Date.now() + INSTALL_DISMISS_MS,
+    });
+    setVisible(false);
+  };
+
+  const install = async () => {
+    const outcome = await promptInstall();
+    if (outcome === "accepted") {
+      writeInstallInviteState(window.localStorage, { installed: true });
+      setVisible(false);
+    } else if (outcome === "dismissed") {
+      dismiss();
+    } else {
+      // O prompt sumiu entre o toque e a chamada: volta pra instrução.
+      setCanPrompt(false);
+    }
+  };
+
+  return (
+    <div
+      className={
+        "relative flex items-center gap-3 border-2 border-[var(--panel)] bg-[var(--panel)] px-3 py-3 text-white " +
+        className
+      }
+      role="region"
+      aria-label="Instalar o aplicativo da PK Garagem"
+    >
+      <img
+        src={logoPk}
+        alt=""
+        aria-hidden="true"
+        className="h-12 w-12 shrink-0 object-contain"
+      />
+      <div className="min-w-0 flex-1 pr-6">
+        <p className="text-base leading-snug font-bold">
+          Instale o aplicativo da PK Garagem
+        </p>
+        {canPrompt ? (
+          <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
+            Fica na tela inicial do celular, igual a um aplicativo.
+          </p>
+        ) : ios ? (
+          <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
+            Toque em <strong className="text-white">Compartilhar</strong> e
+            depois em{" "}
+            <strong className="text-white">Adicionar à Tela de Início</strong>.
+          </p>
+        ) : (
+          <p className="mt-0.5 text-sm leading-snug text-[var(--on-panel-dim)]">
+            Toque no menu <strong className="text-white">⋮</strong> do
+            navegador e escolha{" "}
+            <strong className="text-white">Instalar aplicativo</strong>.
+          </p>
+        )}
+        {canPrompt ? (
+          <button
+            type="button"
+            onClick={() => void install()}
+            className="mt-2 inline-flex min-h-[2.75rem] items-center gap-2 bg-[var(--accent)] px-4 py-2 text-base font-bold text-white uppercase active:brightness-125"
+          >
+            <Download size={20} strokeWidth={2.5} />
+            Instalar aplicativo
+          </button>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Fechar convite de instalação"
+        className="absolute top-1 right-1 flex h-10 w-10 items-center justify-center text-white/80 hover:bg-white/15 active:bg-white/25"
+      >
+        <X size={20} />
+      </button>
     </div>
   );
 }
@@ -4416,6 +4540,7 @@ function SetupScreen({ onDone }: { onDone: (token: string) => void }) {
     <div className="min-h-screen bg-white">
       <BrandBand subtitle="Sistema de ordens de serviço" />
       <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-8">
+        <InstallAppBanner className="mb-5" />
         <h1 className="font-condensed text-2xl font-bold tracking-wider uppercase">
           Primeiro acesso
         </h1>
@@ -4543,6 +4668,7 @@ function LoginScreen({ onDone }: { onDone: (token: string) => void }) {
     <div className="min-h-screen bg-white">
       <BrandBand subtitle="Sistema de ordens de serviço" />
       <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-8">
+        <InstallAppBanner className="mb-5" />
         <h1 className="font-condensed text-2xl font-bold tracking-wider uppercase">
           Entrar no sistema
         </h1>
@@ -6300,6 +6426,7 @@ function GarageApp({
           </header>
 
           <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-28 sm:px-5 md:pb-12">
+            <InstallAppBanner className="mb-4" />
             {tab === "inicio" ? (
               <HomeScreen
                 onNewOrder={() => newOrder()}
