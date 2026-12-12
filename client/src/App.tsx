@@ -69,6 +69,7 @@ downloadReportPdf,
 shareOrderPdf,
 shareOrderPdfFile,
 } from "./pdf";
+import logoPk from "./assets/logo.png";
 
 setFailureNoticeText((_error, message) => {
   if (/failed to fetch|network|load failed/i.test(message)) {
@@ -4033,9 +4034,11 @@ function BrandBand({ subtitle }: { subtitle: string }) {
   return (
     <div className="bg-[var(--panel)] pt-safe">
       <div className="mx-auto flex w-full max-w-lg items-center gap-3 px-4 py-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-[var(--accent)] text-white">
-          <Wrench size={30} />
-        </div>
+        <img
+          src={logoPk}
+          alt="Logo PK Auto Center"
+          className="h-14 w-14 shrink-0 object-contain"
+        />
         <div className="min-w-0">
           <p className="font-condensed truncate text-3xl leading-none font-bold tracking-wider text-white uppercase">
             PK Garagem
