@@ -17,6 +17,7 @@ ArrowLeft,
 BarChart3,
 CalendarClock,
 Car,
+CarFront,
 Check,
 ChevronDown,
 ChevronRight,
@@ -24,18 +25,19 @@ CircleAlert,
 Clock,
 ClipboardList,
 CloudUpload,
+Cog,
 Download,
+Gauge,
 HardDrive,
-Home,
 ImagePlus,
 KeyRound,
 Lock,
 LogOut,
 MessageCircle,
+Package,
 Pencil,
 Plus,
 Search,
-Settings as SettingsIcon,
 Share2,
 ShieldCheck,
 Trash2,
@@ -346,13 +348,20 @@ function StatusBadge({ status }: { status: Status }) {
 function SectionBar({
   title,
   right,
+  icon,
 }: {
   title: string;
   right?: React.ReactNode;
+  icon?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-[2.25rem] items-center justify-between gap-3 bg-[var(--panel)] px-3 py-1.5">
-      <h2 className="font-condensed text-base font-bold tracking-wider text-white uppercase">
+    <div className="pk-asphalt flex min-h-[2.25rem] items-center justify-between gap-3 px-3 py-1.5">
+      <h2 className="font-condensed flex items-center gap-2 text-base font-bold tracking-wider text-white uppercase">
+        {icon ? (
+          <span className="text-[var(--accent)]" aria-hidden="true">
+            {icon}
+          </span>
+        ) : null}
         {title}
       </h2>
       {right}
@@ -375,7 +384,7 @@ function ScreenHeader({
   onBack: () => void;
 }) {
   return (
-    <header className="sticky top-0 z-20 bg-[var(--panel)] pt-safe">
+    <header className="pk-asphalt sticky top-0 z-20 pt-safe">
       <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-3 py-2">
         <button
           type="button"
@@ -389,7 +398,7 @@ function ScreenHeader({
           {title}
         </h1>
       </div>
-      <div className="h-[3px] bg-[var(--accent)]" aria-hidden="true" />
+      <div className="pk-road-line" aria-hidden="true" />
     </header>
   );
 }
@@ -948,7 +957,7 @@ function HomeScreen({
   return (
     <div className="space-y-4">
       <section aria-label="Resumo do mês">
-        <SectionBar title={`Resumo · ${monthName}`} />
+        <SectionBar title={`Resumo · ${monthName}`} icon={<Gauge size={18} />} />
         <div className={panelCls + " border-t-0"}>
           {summary.isPending ? (
             <p className="px-3 py-4 text-base font-semibold text-[var(--dim)]">
@@ -2046,7 +2055,7 @@ function OrderFormScreen({
         </section>
 
         <section aria-label="Peças e produtos">
-          <SectionBar title="Peças e produtos" />
+          <SectionBar title="Peças e produtos" icon={<Package size={18} />} />
           <div className={panelCls + " border-t-0"}>
             {/* No celular (opção C) cada peça é uma linha simples —
                 descrição + subtotal — que expande ao tocar; a linha de
@@ -2259,7 +2268,7 @@ function OrderFormScreen({
         </section>
 
         <section aria-label="Mão de obra">
-          <SectionBar title="Mão de obra" />
+          <SectionBar title="Mão de obra" icon={<Wrench size={18} />} />
           <div className={panelCls + " border-t-0"}>
             {/* Mesmo esquema das peças (opção C): no celular o serviço é
                 uma linha simples que expande ao tocar. */}
@@ -4321,7 +4330,7 @@ function ReportsScreen({
           </section>
 
           <section aria-label="Mão de obra versus peças">
-            <SectionBar title="Mão de obra × peças" />
+            <SectionBar title="Mão de obra × peças" icon={<Cog size={18} />} />
             <div className={panelCls + " border-t-0 p-3"}>
               <div
                 className="flex h-5 w-full border-2 border-[var(--border-strong)]"
@@ -4498,24 +4507,27 @@ function ReportsScreen({
 
 // ---------- Acesso ----------
 
-/** Faixa de marca das telas de acesso: preta, sólida, largura total. */
+/**
+ * Placa da oficina nas telas de acesso: logo grande como letreiro sobre a
+ * porta de enrolar (fundo da tela), faixa vermelha embaixo.
+ */
 function BrandBand({ subtitle }: { subtitle: string }) {
   return (
-    <div className="bg-[var(--panel)] pt-safe">
-      <div className="mx-auto flex w-full max-w-lg items-center gap-3 px-4 py-4">
+    <div className="pt-safe">
+      <div className="mx-auto flex w-full max-w-lg flex-col items-center px-4 pt-8 pb-5 text-center">
         <img
           src={logoPk}
           alt="Logo PK Auto Center"
-          className="h-14 w-14 shrink-0 object-contain"
+          className="h-28 w-28 object-contain drop-shadow-[0_6px_16px_rgb(0_0_0/0.65)] sm:h-32 sm:w-32"
         />
-        <div className="min-w-0">
-          <p className="font-condensed truncate text-3xl leading-none font-bold tracking-wider text-white uppercase">
-            PK Garagem
-          </p>
-          <p className="mt-1 text-sm text-[var(--on-panel-dim)]">{subtitle}</p>
-        </div>
+        <p className="font-condensed mt-3 text-4xl leading-none font-bold tracking-wider text-white uppercase [text-shadow:0_2px_8px_rgb(0_0_0/0.8)]">
+          PK Garagem
+        </p>
+        <p className="mt-1.5 text-sm font-semibold tracking-wide text-white/85 uppercase [text-shadow:0_1px_6px_rgb(0_0_0/0.9)]">
+          {subtitle}
+        </p>
       </div>
-      <div className="h-[5px] bg-[var(--accent)]" aria-hidden="true" />
+      <div className="pk-road-line" aria-hidden="true" />
     </div>
   );
 }
@@ -4576,9 +4588,10 @@ function SetupScreen({ onDone }: { onDone: (token: string) => void }) {
   ];
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="pk-garage-door min-h-screen">
       <BrandBand subtitle="Sistema de ordens de serviço" />
-      <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-8">
+      <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-10">
+        <div className="border-2 border-[var(--border-strong)] bg-white p-4 shadow-[0_18px_40px_rgb(0_0_0/0.55)] sm:p-5">
         <InstallAppBanner className="mb-5" />
         <h1 className="font-condensed text-2xl font-bold tracking-wider uppercase">
           Primeiro acesso
@@ -4681,6 +4694,7 @@ function SetupScreen({ onDone }: { onDone: (token: string) => void }) {
         >
           {setup.isPending ? "Salvando…" : "Pronto, começar a usar"}
         </button>
+        </div>
       </div>
     </div>
   );
@@ -4704,9 +4718,10 @@ function LoginScreen({ onDone }: { onDone: (token: string) => void }) {
   });
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="pk-garage-door min-h-screen">
       <BrandBand subtitle="Sistema de ordens de serviço" />
-      <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-8">
+      <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-10">
+        <div className="border-2 border-[var(--border-strong)] bg-white p-4 shadow-[0_18px_40px_rgb(0_0_0/0.55)] sm:p-5">
         <InstallAppBanner className="mb-5" />
         <h1 className="font-condensed text-2xl font-bold tracking-wider uppercase">
           Entrar no sistema
@@ -4781,6 +4796,7 @@ function LoginScreen({ onDone }: { onDone: (token: string) => void }) {
           Só os administradores (Kerginaldo e Davi) trocam senhas. Se você
           esqueceu a sua senha, fale com um deles.
         </p>
+        </div>
       </div>
     </div>
   );
@@ -6264,10 +6280,10 @@ function GarageApp({
   const headerLogo = settingsQuery.data?.settings.logoUrl || logoPk;
 
   const tabs: { key: Tab; label: string; shortLabel: string; icon: React.ReactNode }[] = [
-    { key: "inicio", label: "Início", shortLabel: "Início", icon: <Home size={20} /> },
+    { key: "inicio", label: "Início", shortLabel: "Início", icon: <Gauge size={20} /> },
     { key: "clientes", label: "Clientes", shortLabel: "Clientes", icon: <Users size={20} /> },
-    { key: "veiculos", label: "Veículos", shortLabel: "Veículos", icon: <Car size={20} /> },
-    { key: "ordens", label: "Ordens de Serviço", shortLabel: "Ordens", icon: <ClipboardList size={20} /> },
+    { key: "veiculos", label: "Veículos", shortLabel: "Veículos", icon: <CarFront size={20} /> },
+    { key: "ordens", label: "Ordens de Serviço", shortLabel: "Ordens", icon: <Wrench size={20} /> },
     { key: "relatorios", label: "Relatórios", shortLabel: "Relatórios", icon: <BarChart3 size={20} /> },
   ];
 
@@ -6372,8 +6388,9 @@ function GarageApp({
       ) : (
         <>
           <SafeAreaTopScrim backgroundColor="#111111" />
-          {/* Cabeçalho sólido do sistema: preto, nome da oficina, faixa vermelha. */}
-          <header className="bg-[var(--panel)] text-white">
+          {/* Cabeçalho do sistema: faixa de asfalto, nome da oficina e
+              linha vermelha de pista embaixo. */}
+          <header className="pk-asphalt text-white">
             <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-3 py-2 sm:px-4">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 {/* Logo da oficina: a das Configurações se houver, senão a
@@ -6423,7 +6440,7 @@ function GarageApp({
                   aria-label="Configurações da oficina"
                   className="flex h-10 w-10 shrink-0 items-center justify-center text-white hover:bg-white/15 active:bg-white/25"
                 >
-                  <SettingsIcon size={24} />
+                  <Cog size={24} />
                 </button>
               ) : null}
               <button
@@ -6435,7 +6452,7 @@ function GarageApp({
                 <LogOut size={24} />
               </button>
             </div>
-            <div className="h-[3px] bg-[var(--accent)]" aria-hidden="true" />
+            <div className="pk-road-line" aria-hidden="true" />
             {/* Menu no PC: barra fixa sob o cabeçalho, item ativo sublinhado. */}
             <nav
               aria-label="Menu principal"
@@ -6502,7 +6519,7 @@ function GarageApp({
           {/* Menu no celular: barra inferior preta, sempre no mesmo lugar. */}
           <nav
             aria-label="Navegação principal"
-            className="fixed right-0 bottom-0 left-0 z-20 bg-[var(--panel)] pb-safe print:hidden md:hidden"
+            className="pk-asphalt fixed right-0 bottom-0 left-0 z-20 pb-safe print:hidden md:hidden"
           >
             <div className="mx-auto grid w-full max-w-6xl grid-cols-5">
               {tabs.map((t) => (
