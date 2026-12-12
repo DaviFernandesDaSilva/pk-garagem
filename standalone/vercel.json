@@ -58,7 +58,7 @@
         },
         {
             "destination": "/index.html",
-            "source": "/((?!api/|blobs/|manifest\\.webmanifest$).*)"
+            "source": "/((?!api/|blobs/|_vercel/|manifest\\.webmanifest$).*)"
         }
     ]
 }

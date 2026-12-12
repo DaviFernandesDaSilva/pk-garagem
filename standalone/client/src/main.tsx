@@ -1,5 +1,6 @@
 import { spaceQueryClient } from "@hatch/space-sdk/client";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { Analytics } from "@vercel/analytics/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -24,6 +25,12 @@ createRoot(rootEl).render(
       <div className="hatch-space-root" data-hatch-space-root>
         <App />
       </div>
+      {/* Vercel Web Analytics: só contagem de acessos (pageviews).
+          Nenhum evento customizado nem dado do sistema é enviado.
+          Só existe no standalone (Vercel); a versão raiz/Muse não
+          injeta nada. Fica dormente até o Enable na aba Analytics
+          do painel da Vercel. */}
+      <Analytics />
     </QueryClientProvider>
   </StrictMode>,
 );
